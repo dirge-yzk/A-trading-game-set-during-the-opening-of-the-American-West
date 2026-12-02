@@ -134,11 +134,12 @@ let build (w: World) (st: State) (g: Good) (subSteps: int) : System =
               | Some a, Some b, Some(mode, leg) ->
                   let mp = modeParams w mode
                   let cost = float (leg.Miles * mp.NpcCostPerLbMile * g.WeightLb)
-                  // 流れの強さ：γ × 基準在庫 / 基準価格。両端が町なら小さい方に合わせる
-                  // （小さい町の価格の傾きに対しても縮小の条件が同じ形で効くように）
+                  // 流れの強さ：γ × 基準在庫 / 基準価格。両端が町なら大きい方に合わせる。
+                  // 小さい方に合わせると、線路の途中の小さな町（砦など）が中継の詰まりになり、
+                  // 鉄道が開いても値段の差が縮まなかった。単調性は1日の刻みを細かくして保つ（Check.requiredSubSteps）。
                   let gg =
                       [ scaleOf a; scaleOf b ] |> List.choose id
-                      |> List.map (fun (r, p) -> float mp.NpcGamma * r / p) |> List.min
+                      |> List.map (fun (r, p) -> float mp.NpcGamma * r / p) |> List.max
                   yield
                       { Route = r.Id; Mode = mode; A = a; B = b; G = gg; Cost = cost
                         Expr = k (gg * dt) *. DeadZone(priceOf b -. priceOf a, cost) }
