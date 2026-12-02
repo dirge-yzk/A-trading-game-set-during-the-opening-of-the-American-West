@@ -1,0 +1,35 @@
+// 納品契約。依頼元は組織（軍・鉄道工事）。全て仮。
+[
+ {
+  "id": "laramie_army_flour",
+  "name": "ララミー砦の軍への小麦粉",
+  "town": "fort_laramie",
+  "good": "flour",
+  "quantity": 60,
+  "pricePerUnit": 14.0,
+  "deadlineDays": 60,
+  "requires": []
+ },
+ {
+  "id": "denver_salt",
+  "name": "デンバーの塩",
+  "town": "denver",
+  "good": "salt",
+  "quantity": 20,
+  "pricePerUnit": 45.0,
+  "deadlineDays": 90,
+  "requires": []
+ },
+ {
+  "id": "northplatte_camp_bacon",
+  "name": "ノースプラットの工事現場へのベーコン",
+  "town": "north_platte",
+  "good": "bacon",
+  "quantity": 30,
+  "pricePerUnit": 40.0,
+  "deadlineDays": 45,
+  "requires": [
+   "up_northplatte"
+  ]
+ }
+]

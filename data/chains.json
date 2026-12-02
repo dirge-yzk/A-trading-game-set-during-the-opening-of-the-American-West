@@ -1,0 +1,254 @@
+// 一方通行の出来事の鎖。日付の出典は docs/research/up-corridor-1865-1870.md。
+// UP の区間の野営地＝その区間を工事している間の終点の町（ノースプラットは 1866–67 年の冬の終点）。
+// カーニー砦の日付（1866 年夏）とグリーンリバーの日付（1868 年秋）は日が分からないので仮の日にした。
+// 野営地の需要は「会社の補給列車で運ばない分を地元で買う量」の仮の値。
+// 皮革の需要の日付と値段は仮（1871 年にイギリスとペンシルベニアのなめし業者が注文したのが始まり）。
+[
+ {
+  "id": "up",
+  "name": "ユニオン・パシフィック",
+  "events": [
+   {
+    "id": "up_kearny",
+    "name": "カーニー砦の近くまで",
+    "date": "1866-08-01",
+    "requires": [],
+    "effects": [
+     {
+      "type": "OpenRail",
+      "route": "omaha_kearny"
+     }
+    ],
+    "trackMiles": 191,
+    "campTown": "omaha"
+   },
+   {
+    "id": "up_northplatte",
+    "name": "ノースプラットまで",
+    "date": "1866-12-03",
+    "requires": [],
+    "effects": [
+     {
+      "type": "OpenRail",
+      "route": "kearny_northplatte"
+     },
+     {
+      "type": "FoundTown",
+      "town": "north_platte"
+     }
+    ],
+    "trackMiles": 100,
+    "campTown": "fort_kearny"
+   },
+   {
+    "id": "up_julesburg",
+    "name": "ジュールスバーグまで",
+    "date": "1867-06-24",
+    "requires": [],
+    "effects": [
+     {
+      "type": "OpenRail",
+      "route": "northplatte_julesburg"
+     }
+    ],
+    "trackMiles": 86,
+    "campTown": "north_platte"
+   },
+   {
+    "id": "up_cheyenne",
+    "name": "シャイアンまで",
+    "date": "1867-11-13",
+    "requires": [],
+    "effects": [
+     {
+      "type": "OpenRail",
+      "route": "julesburg_cheyenne"
+     },
+     {
+      "type": "FoundTown",
+      "town": "cheyenne"
+     }
+    ],
+    "trackMiles": 139,
+    "campTown": "julesburg"
+   },
+   {
+    "id": "up_laramie",
+    "name": "ララミーまで",
+    "date": "1868-05-09",
+    "requires": [],
+    "effects": [
+     {
+      "type": "OpenRail",
+      "route": "cheyenne_laramie"
+     },
+     {
+      "type": "FoundTown",
+      "town": "laramie"
+     }
+    ],
+    "trackMiles": 57,
+    "campTown": "cheyenne"
+   },
+   {
+    "id": "up_greenriver",
+    "name": "グリーンリバーまで",
+    "date": "1868-10-01",
+    "requires": [],
+    "effects": [
+     {
+      "type": "OpenRail",
+      "route": "laramie_greenriver"
+     },
+     {
+      "type": "FoundTown",
+      "town": "green_river"
+     }
+    ],
+    "trackMiles": 272,
+    "campTown": "laramie"
+   },
+   {
+    "id": "up_ogden",
+    "name": "オグデンまで",
+    "date": "1869-03-08",
+    "requires": [],
+    "effects": [
+     {
+      "type": "OpenRail",
+      "route": "greenriver_ogden"
+     }
+    ],
+    "trackMiles": 187,
+    "campTown": "green_river"
+   },
+   {
+    "id": "up_promontory",
+    "name": "プロモントリーで東西がつながる",
+    "date": "1869-05-10",
+    "requires": [],
+    "effects": [
+     {
+      "type": "OpenRail",
+      "route": "ogden_california"
+     }
+    ],
+    "trackMiles": 54,
+    "campTown": "ogden"
+   }
+  ],
+  "rail": {
+   "startDate": "1865-07-10",
+   "minMilesPerDay": 0.5,
+   "campBufferDays": 10,
+   "maxMilesPerDay": 1.5,
+   "campDemand": {
+    "flour": 10.0,
+    "bacon": 3.0,
+    "whiskey": 1.0,
+    "tools": 0.5
+   }
+  }
+ },
+ {
+  "id": "cnw",
+  "name": "シカゴ・アンド・ノースウェスタン",
+  "events": [
+   {
+    "id": "cnw_council",
+    "name": "カウンシルブラフスまで",
+    "date": "1867-01-22",
+    "requires": [],
+    "effects": [
+     {
+      "type": "OpenRail",
+      "route": "east_omaha"
+     }
+    ],
+    "trackMiles": 0
+   }
+  ]
+ },
+ {
+  "id": "dp",
+  "name": "デンバー・パシフィック",
+  "events": [
+   {
+    "id": "dp_denver",
+    "name": "デンバーまで",
+    "date": "1870-06-24",
+    "requires": [
+     "up_cheyenne"
+    ],
+    "effects": [
+     {
+      "type": "OpenRail",
+      "route": "denver_cheyenne"
+     }
+    ],
+    "trackMiles": 0
+   }
+  ]
+ },
+ {
+  "id": "uc",
+  "name": "ユタ・セントラル",
+  "events": [
+   {
+    "id": "uc_saltlake",
+    "name": "ソルトレイクシティまで",
+    "date": "1870-01-10",
+    "requires": [
+     "up_ogden"
+    ],
+    "effects": [
+     {
+      "type": "OpenRail",
+      "route": "saltlake_ogden"
+     }
+    ],
+    "trackMiles": 0
+   }
+  ]
+ },
+ {
+  "id": "kp",
+  "name": "カンザス・パシフィック",
+  "events": [
+   {
+    "id": "kp_denver",
+    "name": "デンバーまで",
+    "date": "1870-08-15",
+    "requires": [],
+    "effects": [
+     {
+      "type": "OpenRail",
+      "route": "denver_east"
+     }
+    ],
+    "trackMiles": 0
+   }
+  ]
+ },
+ {
+  "id": "hides",
+  "name": "皮革の需要",
+  "events": [
+   {
+    "id": "hide_boom",
+    "name": "なめし技術で皮の需要が急増",
+    "date": "1871-06-01",
+    "requires": [],
+    "effects": [
+     {
+      "type": "SetExternalPrice",
+      "ext": "east",
+      "good": "robes",
+      "price": 15.0
+     }
+    ],
+    "trackMiles": 0
+   }
+  ]
+ }
+]

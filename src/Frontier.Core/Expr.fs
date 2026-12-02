@@ -118,3 +118,46 @@ let rec analyze (dom: string -> I) (e: Expr) : Dual =
         else { V = v; D = dmap (hull zero) x.D } // 帯の端をまたぐ：傾きは 0 か 1
 
 let deriv (d: Dual) v = dget d.D v
+
+// ── 速い評価（平衡の計算用） ────────────────────────────────────────────
+/// 式の木を一度だけ関数に変換する。変数は配列の添字で読む。eval と同じ値を返す（試験で確かめる）。
+let compile (index: string -> int) (e: Expr) : float[] -> float =
+    let rec go e : float[] -> float =
+        match e with
+        | Const c -> fun _ -> c
+        | Var v ->
+            let i = index v
+            fun x -> x[i]
+        | Add(a, b) ->
+            let fa, fb = go a, go b
+            fun x -> fa x + fb x
+        | Mul(Const c, b) ->
+            let fb = go b
+            fun x -> c * fb x
+        | Mul(a, b) ->
+            let fa, fb = go a, go b
+            fun x -> fa x * fb x
+        | Neg a ->
+            let fa = go a
+            fun x -> -(fa x)
+        | Pow(a, p) ->
+            let fa = go a
+            fun x ->
+                let v = fa x
+                if v <= 0.0 then failwithf "べき乗の底が正でない（%g）" v
+                v ** p
+        | Max0 a ->
+            let fa = go a
+            fun x -> max 0.0 (fa x)
+        | Min(a, b) ->
+            let fa, fb = go a, go b
+            fun x -> min (fa x) (fb x)
+        | Max(a, b) ->
+            let fa, fb = go a, go b
+            fun x -> max (fa x) (fb x)
+        | DeadZone(a, c) ->
+            let fa = go a
+            fun x ->
+                let v = fa x
+                if v > c then v - c elif v < -c then v + c else 0.0
+    go e

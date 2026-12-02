@@ -1,0 +1,111 @@
+// 財。値段は 1865 年のドル。出典と「仮」の区別は docs/data-sources.md。
+[
+ {
+  "id": "flour",
+  "name": "小麦粉",
+  "unit": "100ポンド袋",
+  "weightLb": 100,
+  "basePrice": 6.0,
+  "stockPerCapita": 0.45,
+  "elasticity": 1.5,
+  "recoveryPerDay": 0.01,
+  "floorShare": 0.4,
+  "note": "基準価格はデンバーの平時 $5–6/100lb（1861）。床 0.4・ε1.5 で上限は約 4 倍＝1864 年秋の $24 と同じ桁"
+ },
+ {
+  "id": "bacon",
+  "name": "ベーコン",
+  "unit": "100ポンド",
+  "weightLb": 100,
+  "basePrice": 20.0,
+  "stockPerCapita": 0.15,
+  "elasticity": 1.3,
+  "recoveryPerDay": 0.01,
+  "floorShare": 0.4,
+  "note": "仮"
+ },
+ {
+  "id": "coffee",
+  "name": "コーヒー豆",
+  "unit": "100ポンド",
+  "weightLb": 100,
+  "basePrice": 40.0,
+  "stockPerCapita": 0.03,
+  "elasticity": 1.0,
+  "recoveryPerDay": 0.007,
+  "floorShare": 0.4,
+  "note": "仮。ユタで 80¢/lb の記録（年は不明・信頼度低）"
+ },
+ {
+  "id": "sugar",
+  "name": "砂糖",
+  "unit": "100ポンド",
+  "weightLb": 100,
+  "basePrice": 30.0,
+  "stockPerCapita": 0.05,
+  "elasticity": 1.0,
+  "recoveryPerDay": 0.007,
+  "floorShare": 0.4,
+  "note": "仮。ユタで 50¢/lb の記録（年は不明・信頼度低）"
+ },
+ {
+  "id": "salt",
+  "name": "塩",
+  "unit": "樽（280ポンド）",
+  "weightLb": 280,
+  "basePrice": 15.0,
+  "stockPerCapita": 0.01,
+  "elasticity": 1.5,
+  "recoveryPerDay": 0.007,
+  "floorShare": 0.4,
+  "note": "仮。デンバーで 1865 年春に $100/樽（危機の値）"
+ },
+ {
+  "id": "whiskey",
+  "name": "ウイスキー",
+  "unit": "樽（40ガロン）",
+  "weightLb": 380,
+  "basePrice": 80.0,
+  "stockPerCapita": 0.004,
+  "elasticity": 0.8,
+  "recoveryPerDay": 0.01,
+  "floorShare": 0.4,
+  "note": "仮"
+ },
+ {
+  "id": "tools",
+  "name": "工具と金物",
+  "unit": "100ポンド箱",
+  "weightLb": 100,
+  "basePrice": 35.0,
+  "stockPerCapita": 0.02,
+  "elasticity": 0.8,
+  "recoveryPerDay": 0.007,
+  "floorShare": 0.4,
+  "note": "仮"
+ },
+ {
+  "id": "cloth",
+  "name": "布地",
+  "unit": "100ポンド梱",
+  "weightLb": 100,
+  "basePrice": 50.0,
+  "stockPerCapita": 0.02,
+  "elasticity": 0.8,
+  "recoveryPerDay": 0.007,
+  "floorShare": 0.4,
+  "note": "仮"
+ },
+ {
+  "id": "robes",
+  "name": "バッファローの毛皮",
+  "unit": "枚",
+  "weightLb": 10,
+  "basePrice": 6.0,
+  "stockPerCapita": 0.5,
+  "elasticity": 1.0,
+  "recoveryPerDay": 0.007,
+  "floorShare": 0.4,
+  "note": "推定。1830年代の東部で $4–4.75/枚、それに戦時の物価高を見込んだ。1871 年からの皮革狩りの皮とは本来別の品だが、試作では1つにまとめる"
+ }
+]

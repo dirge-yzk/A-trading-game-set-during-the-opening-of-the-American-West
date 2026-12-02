@@ -1,0 +1,138 @@
+/// data/ の世界について、静的な検査が通ることと、保証された性質が実際に成り立つことを確かめる。
+/// 乱数の点で確かめるのは「解析が正しいか」の見張りであって、保証そのものは Check.fs の解析が出す。
+module Frontier.Tests.WorldTests
+
+open System
+open System.IO
+open Xunit
+open Frontier.Core
+open Frontier.Core.Model
+
+let rec private findData (dir: DirectoryInfo) =
+    let p = Path.Combine(dir.FullName, "data", "goods.json")
+    if File.Exists p then Path.Combine(dir.FullName, "data")
+    elif isNull dir.Parent then failwith "data/ が見つからない"
+    else findData dir.Parent
+
+let world = lazy (Data.load (findData (DirectoryInfo AppContext.BaseDirectory)))
+let all = lazy (Config.enumerate world.Value |> List.map (fun c -> c, Analysis.run world.Value c))
+
+let private norm1 (a: float[]) (b: float[]) = Array.fold2 (fun s x y -> s + abs (x - y)) 0.0 a b
+
+let private randomIn (rnd: Random) (sys: Market.System) =
+    sys.Cells |> List.map (fun c -> c.Floor + rnd.NextDouble() * (c.Ceil - c.Floor)) |> Array.ofList
+
+[<Fact>]
+let ``データの参照に誤りが無い`` () = Assert.Empty(Data.validate world.Value)
+
+[<Fact>]
+let ``起こりうる全ての形で静的な検査が通る`` () =
+    let errs =
+        [ for c, r in all.Value do
+              for KeyValue(g, gr) in r.Goods do
+                  for v in gr.Check.Violations do
+                      yield $"{Config.describe world.Value c}／{g}：{v}"
+              yield! r.BuffaloViolations ]
+    Assert.True(errs.IsEmpty, String.concat "\n" errs)
+
+[<Fact>]
+let ``保証の見張り：単調・縮小・定義域の不変を乱数の点で確かめる`` () =
+    let rnd = Random 4
+    for _, r in all.Value do
+        for KeyValue(_, gr) in r.Goods do
+            let sys = gr.System
+            if not sys.Cells.IsEmpty then
+                let F = Market.stepArray sys
+                for _ in 1 .. 30 do
+                    let s = randomIn rnd sys
+                    let t = randomIn rnd sys
+                    let fs, ft = F s, F t
+                    // 縮小
+                    Assert.True(norm1 fs ft <= gr.Check.Rho * norm1 s t + 1e-9, $"{sys.Good.Id}：縮小が破れた")
+                    // 定義域の不変
+                    sys.Cells |> List.iteri (fun i c -> Assert.True(fs[i] >= c.Floor - 1e-9 && fs[i] <= c.Ceil + 1e-9, $"{sys.Good.Id}/{c.Town}：定義域の外へ出た"))
+                    // 単調：成分ごとに大きい点は、行き先も成分ごとに大きい
+                    let u = Array.map2 max s t
+                    let fu = F u
+                    Array.iteri (fun i x -> Assert.True(fu[i] >= x - 1e-9, $"{sys.Good.Id}：単調性が破れた")) fs
+
+[<Fact>]
+let ``木を読む更新と速い更新は同じ値を返す`` () =
+    let rnd = Random 5
+    for _, r in all.Value |> List.truncate 20 do
+        for KeyValue(_, gr) in r.Goods do
+            let sys = gr.System
+            let s = randomIn rnd sys
+            let byTree = Market.stepByTree sys (Array.zip sys.Vars s |> Map.ofArray)
+            let fast = Market.stepArray sys s
+            Array.iteri (fun i v -> Assert.Equal(byTree[v], fast[i], 9)) sys.Vars
+
+[<Fact>]
+let ``平衡はただ1つ：床から始めても上端から始めても同じ所へ行く`` () =
+    for _, r in all.Value |> List.truncate 30 do
+        for KeyValue(_, gr) in r.Goods do
+            match gr.Steady with
+            | Some st ->
+                let sys = gr.System
+                let F = Market.stepArray sys
+                let rec run (s: float[]) n = if n = 0 then s else run (F s) (n - 1)
+                let lo = sys.Cells |> List.map _.Floor |> Array.ofList
+                let hi = sys.Cells |> List.map _.Ceil |> Array.ofList
+                let star = sys.Vars |> Array.map (fun v -> st.Stocks[v])
+                // ρ^n で縮む：両端からの距離が理論どおりに減っていること
+                let n = 3000
+                for s0 in [ lo; hi ] do
+                    let d = norm1 (run s0 n) star
+                    let theory = (gr.Check.Rho ** float n) * norm1 s0 star + st.ErrorBound * 2.0
+                    Assert.True(d <= theory + 1e-6, $"{sys.Good.Id}：平衡へ近づく速さが理論より遅い（{d} > {theory}）")
+            | None -> failwith "平衡が出ていない"
+
+[<Fact>]
+let ``平衡の誤差の上限は小さい`` () =
+    for _, r in all.Value do
+        for KeyValue(_, gr) in r.Goods do
+            let st = gr.Steady.Value
+            let scale = gr.System.Cells |> List.sumBy _.Ref |> max 1.0
+            Assert.True(st.ErrorBound <= 1e-6 * scale, $"{gr.System.Good.Id}：誤差の上限 {st.ErrorBound}")
+
+[<Fact>]
+let ``バッファローは単調に平衡へ近づく`` () =
+    let w = world.Value
+    for c, r in all.Value do
+        for b in w.Buffalo do
+            let target = Buffalo.equilibriumShare w r.State b * b.Capacity
+            for start in [ 0.05; 0.5; 1.0 ] do
+                let mutable n = start * b.Capacity
+                let mutable prev = n
+                for _ in 1 .. 2000 do
+                    n <- Buffalo.step w r.State b n
+                    // 平衡を飛び越えない（振動しない）
+                    Assert.True((prev - target) * (n - target) >= -1e-12, "バッファローが平衡を飛び越えた")
+                    prev <- n
+                Assert.InRange(n, 0.0, b.Capacity + 1e-9)
+
+[<Fact>]
+let ``鉄道の完成の保証された幅に史実の完成日が入る`` () =
+    let w = world.Value
+    let start = DateOnly(1865, 7, 1)
+    let path = Config.historicalPath w start |> List.map (fun (d, ev, c) -> d, ev, c, Analysis.run w c)
+    for ch in w.Chains do
+        match Railroad.estimate w path ch with
+        | Some est ->
+            let last = (List.last ch.Events).Date |> Config.parseDate
+            Assert.InRange(last, est.Earliest, est.Latest)
+        | None -> ()
+
+[<Fact>]
+let ``売買の積分は数値積分と一致する`` () =
+    let _, r = all.Value.Head
+    for KeyValue(_, gr) in r.Goods do
+        for c in gr.System.Cells do
+            let s = c.Ref
+            let q = 0.3 * (s - c.Floor)
+            let n = 10000
+            let h = q / float n
+            let numeric = [ 0 .. n - 1 ] |> List.sumBy (fun i -> Market.priceAt c (s - (float i + 0.5) * h) * h)
+            Assert.Equal(1.0, Trip.buyCost c s q / numeric, 6)
+            let numericSell = [ 0 .. n - 1 ] |> List.sumBy (fun i -> Market.priceAt c (s + (float i + 0.5) * h) * h)
+            Assert.Equal(1.0, Trip.sellRevenue c s q / numericSell, 6)

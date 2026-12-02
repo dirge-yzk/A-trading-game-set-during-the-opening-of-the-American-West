@@ -1,0 +1,295 @@
+// 街道と鉄道の区間。距離の出典は docs/research/up-corridor-1865-1870.md。
+[
+ {
+  "id": "east_omaha",
+  "a": "east",
+  "b": "omaha",
+  "trail": {
+   "miles": 150,
+   "dryMiles": 0,
+   "roughness": 1.0
+  },
+  "rail": {
+   "miles": 490,
+   "dryMiles": 0,
+   "roughness": 1.0
+  },
+  "note": "陸路＝アイオワの鉄道の終点までの馬車（仮）。鉄道＝シカゴ–カウンシルブラフス（距離は仮）"
+ },
+ {
+  "id": "omaha_kearny",
+  "a": "omaha",
+  "b": "fort_kearny",
+  "trail": {
+   "miles": 197,
+   "dryMiles": 0,
+   "roughness": 1.0
+  },
+  "rail": {
+   "miles": 191,
+   "dryMiles": 0,
+   "roughness": 1.0
+  },
+  "note": "陸路 197 マイル（駅馬車・中）。鉄道の距離は推定"
+ },
+ {
+  "id": "kearny_julesburg",
+  "a": "fort_kearny",
+  "b": "julesburg",
+  "trail": {
+   "miles": 203,
+   "dryMiles": 0,
+   "roughness": 1.0
+  },
+  "note": "プラット川沿い。456−253 から出した値（中）"
+ },
+ {
+  "id": "kearny_northplatte",
+  "a": "fort_kearny",
+  "b": "north_platte",
+  "trail": {
+   "miles": 100,
+   "dryMiles": 0,
+   "roughness": 1.0
+  },
+  "rail": {
+   "miles": 100,
+   "dryMiles": 0,
+   "roughness": 1.0
+  },
+  "note": "距離は推定（UP の里程 191→291）"
+ },
+ {
+  "id": "northplatte_julesburg",
+  "a": "north_platte",
+  "b": "julesburg",
+  "trail": {
+   "miles": 90,
+   "dryMiles": 0,
+   "roughness": 1.0
+  },
+  "rail": {
+   "miles": 86,
+   "dryMiles": 0,
+   "roughness": 1.0
+  },
+  "note": "距離は推定（UP の里程 291→377）"
+ },
+ {
+  "id": "julesburg_denver",
+  "a": "julesburg",
+  "b": "denver",
+  "trail": {
+   "miles": 200,
+   "dryMiles": 0,
+   "roughness": 1.0
+  },
+  "note": "サウスプラット川沿い。駅馬車のデンバー区 約 200 マイル（中）"
+ },
+ {
+  "id": "denver_central",
+  "a": "denver",
+  "b": "central_city",
+  "trail": {
+   "miles": 35,
+   "dryMiles": 0,
+   "roughness": 2.0
+  },
+  "note": "山道。距離は仮"
+ },
+ {
+  "id": "julesburg_laramiefort",
+  "a": "julesburg",
+  "b": "fort_laramie",
+  "trail": {
+   "miles": 160,
+   "dryMiles": 0,
+   "roughness": 1.0
+  },
+  "note": "ノースプラット川沿い。推定 150–170 マイル（低）"
+ },
+ {
+  "id": "julesburg_cheyenne",
+  "a": "julesburg",
+  "b": "cheyenne",
+  "trail": {
+   "miles": 140,
+   "dryMiles": 30,
+   "roughness": 1.0
+  },
+  "rail": {
+   "miles": 139,
+   "dryMiles": 0,
+   "roughness": 1.0
+  },
+  "note": "陸路はロッジポール川沿い（仮）。鉄道は UP の里程 377→516"
+ },
+ {
+  "id": "laramiefort_cheyenne",
+  "a": "fort_laramie",
+  "b": "cheyenne",
+  "trail": {
+   "miles": 88,
+   "dryMiles": 30,
+   "roughness": 1.0
+  },
+  "note": "88 マイル（駅馬車の道・高）。乾いた区間は仮"
+ },
+ {
+  "id": "denver_cheyenne",
+  "a": "denver",
+  "b": "cheyenne",
+  "trail": {
+   "miles": 106,
+   "dryMiles": 20,
+   "roughness": 1.0
+  },
+  "rail": {
+   "miles": 106,
+   "dryMiles": 0,
+   "roughness": 1.0
+  },
+  "note": "106 マイル（デンバー・パシフィック鉄道・高）。乾いた区間は仮"
+ },
+ {
+  "id": "cheyenne_laramie",
+  "a": "cheyenne",
+  "b": "laramie",
+  "trail": {
+   "miles": 50,
+   "dryMiles": 0,
+   "roughness": 1.5
+  },
+  "rail": {
+   "miles": 57,
+   "dryMiles": 0,
+   "roughness": 1.0
+  },
+  "note": "シャーマン峠。鉄道は UP の里程 516→573（中〜高）。陸路は仮"
+ },
+ {
+  "id": "laramie_greenriver",
+  "a": "laramie",
+  "b": "green_river",
+  "trail": {
+   "miles": 230,
+   "dryMiles": 60,
+   "roughness": 1.3
+  },
+  "rail": {
+   "miles": 272,
+   "dryMiles": 0,
+   "roughness": 1.0
+  },
+  "note": "陸路はオーバーランド街道のビター・クリーク（乾いた区間は仮）。鉄道の距離は推定"
+ },
+ {
+  "id": "julesburg_bridger",
+  "a": "julesburg",
+  "b": "fort_bridger",
+  "trail": {
+   "miles": 450,
+   "dryMiles": 60,
+   "roughness": 1.3
+  },
+  "note": "オーバーランド街道（ララミー平原・ブリッジャー峠）。距離は推定（低）"
+ },
+ {
+  "id": "laramiefort_bridger",
+  "a": "fort_laramie",
+  "b": "fort_bridger",
+  "trail": {
+   "miles": 380,
+   "dryMiles": 40,
+   "roughness": 1.2
+  },
+  "note": "オレゴン／モルモン街道（サウスパス経由）。距離は推定（低）"
+ },
+ {
+  "id": "greenriver_bridger",
+  "a": "green_river",
+  "b": "fort_bridger",
+  "trail": {
+   "miles": 60,
+   "dryMiles": 0,
+   "roughness": 1.0
+  },
+  "note": "仮"
+ },
+ {
+  "id": "greenriver_ogden",
+  "a": "green_river",
+  "b": "ogden",
+  "rail": {
+   "miles": 187,
+   "dryMiles": 0,
+   "roughness": 1.0
+  },
+  "note": "UP の里程 845→1032（推定〜高）"
+ },
+ {
+  "id": "bridger_saltlake",
+  "a": "fort_bridger",
+  "b": "salt_lake",
+  "trail": {
+   "miles": 116,
+   "dryMiles": 0,
+   "roughness": 1.5
+  },
+  "note": "116 マイル（1847 年の経路・中〜高）"
+ },
+ {
+  "id": "saltlake_ogden",
+  "a": "salt_lake",
+  "b": "ogden",
+  "trail": {
+   "miles": 36,
+   "dryMiles": 0,
+   "roughness": 1.0
+  },
+  "rail": {
+   "miles": 36,
+   "dryMiles": 0,
+   "roughness": 1.0
+  },
+  "note": "36.34 マイル（ユタ・セントラル鉄道・高）"
+ },
+ {
+  "id": "saltlake_california",
+  "a": "salt_lake",
+  "b": "california",
+  "trail": {
+   "miles": 680,
+   "dryMiles": 150,
+   "roughness": 1.2
+  },
+  "note": "中央オーバーランド経路でカーソン経由サクラメントへ。距離と乾いた区間は仮"
+ },
+ {
+  "id": "ogden_california",
+  "a": "ogden",
+  "b": "california",
+  "rail": {
+   "miles": 744,
+   "dryMiles": 0,
+   "roughness": 1.0
+  },
+  "note": "UP 54 マイル（→プロモントリー）＋セントラル・パシフィック 約 690 マイル（推定）"
+ },
+ {
+  "id": "denver_east",
+  "a": "denver",
+  "b": "east",
+  "trail": {
+   "miles": 592,
+   "dryMiles": 80,
+   "roughness": 1.1
+  },
+  "rail": {
+   "miles": 640,
+   "dryMiles": 0,
+   "roughness": 1.0
+  },
+  "note": "陸路はスモーキーヒル街道（592 マイル・中〜高。水の乏しさで知られる＝乾いた区間は仮）。鉄道はカンザス・パシフィック（距離は仮）"
+ }
+]

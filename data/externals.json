@@ -1,0 +1,33 @@
+// 地図の外の市場。値段は全て仮。
+[
+ {
+  "id": "east",
+  "name": "東部の市場（シカゴ・ミズーリ川）",
+  "prices": {
+   "flour": 4.0,
+   "bacon": 12.0,
+   "coffee": 25.0,
+   "sugar": 15.0,
+   "salt": 4.0,
+   "whiskey": 40.0,
+   "tools": 20.0,
+   "cloth": 30.0,
+   "robes": 5.0
+  }
+ },
+ {
+  "id": "california",
+  "name": "カリフォルニアの市場",
+  "prices": {
+   "flour": 6.0,
+   "bacon": 18.0,
+   "coffee": 30.0,
+   "sugar": 20.0,
+   "salt": 8.0,
+   "whiskey": 60.0,
+   "tools": 30.0,
+   "cloth": 40.0,
+   "robes": 4.0
+  }
+ }
+]

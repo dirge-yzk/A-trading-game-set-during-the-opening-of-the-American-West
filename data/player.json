@@ -1,0 +1,39 @@
+// 行商人。食料は1日に小麦粉 1.5 ポンド。
+// 大型の貨物馬車の 6,000 ポンド・牛 12 頭（6 くびき）・1日 12 マイルは史実の貨物馬車（中）。
+// 牛の荷馬車の 1日 12–15 マイル、ラバの 1日 約 20 マイル（中・低〜中）。それ以外の値段・水・摩耗は仮。
+{
+ "foodGood": "flour",
+ "foodPerDay": 0.015,
+ "wagons": [
+  {
+   "id": "light",
+   "name": "軽い荷馬車（ラバ2頭）",
+   "capacityLb": 1500,
+   "milesPerDay": 20,
+   "upkeepPerDay": 1.5,
+   "waterLbPerDay": 170,
+   "wearCostPerMile": 0.01,
+   "price": 250
+  },
+  {
+   "id": "ox",
+   "name": "荷馬車（牛4頭）",
+   "capacityLb": 3000,
+   "milesPerDay": 14,
+   "upkeepPerDay": 2.0,
+   "waterLbPerDay": 400,
+   "wearCostPerMile": 0.015,
+   "price": 500
+  },
+  {
+   "id": "freight",
+   "name": "大型の貨物馬車（牛12頭）",
+   "capacityLb": 6000,
+   "milesPerDay": 12,
+   "upkeepPerDay": 5.0,
+   "waterLbPerDay": 1200,
+   "wearCostPerMile": 0.03,
+   "price": 1500
+  }
+ ]
+}

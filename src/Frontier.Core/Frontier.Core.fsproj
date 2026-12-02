@@ -8,6 +8,20 @@
   <ItemGroup>
     <Compile Include="Interval.fs" />
     <Compile Include="Expr.fs" />
+    <Compile Include="Model.fs" />
+    <Compile Include="Data.fs" />
+    <Compile Include="Config.fs" />
+    <Compile Include="Buffalo.fs" />
+    <Compile Include="Market.fs" />
+    <Compile Include="Check.fs" />
+    <Compile Include="Solve.fs" />
+    <Compile Include="Analysis.fs" />
+    <Compile Include="Railroad.fs" />
+    <Compile Include="Trip.fs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="FSharp.SystemTextJson" Version="1.4.36" />
   </ItemGroup>
 
 </Project>

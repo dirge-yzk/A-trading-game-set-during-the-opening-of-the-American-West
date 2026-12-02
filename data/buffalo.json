@@ -1,0 +1,23 @@
+// バッファロー。数は収容力に対する割合で持つ（capacity = 1）。全て仮。
+// growthPerDay 0.0005 ＝年に最大約 18% 増える。皮の値段が 3 倍になると、鉄道の届いた地域では平衡が 0 になる。
+// minShare は毛皮の目標在庫の下限の割合で、床の割合（0.4）以上にしておく（下回ると平衡で床に張り付く）。
+[
+ {
+  "id": "platte",
+  "name": "プラット川の平原",
+  "towns": [
+   "fort_kearny",
+   "north_platte",
+   "julesburg",
+   "fort_laramie"
+  ],
+  "robeGood": "robes",
+  "capacity": 1.0,
+  "growthPerDay": 0.0005,
+  "baseHuntPerDay": 0.0001,
+  "railHuntPerDay": 0.0002,
+  "hideMarket": "east",
+  "baseHidePrice": 5.0,
+  "minShare": 0.4
+ }
+]

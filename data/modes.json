@@ -1,0 +1,18 @@
+// 陸路と鉄道の性質。
+// 陸路の運賃 $0.0002/lb·mi ＝ $2/100lb/100mi（アチソン→デンバーの夏の運賃 12–16¢/lb からの換算・中）。
+// 鉄道の運賃 4.26¢/トン·マイル＝$0.0000213/lb·mi（UP の 1870 年の平均・中）。陸路の約 1/10。
+// npcGamma は流れの強さ。強くするほど1日の刻みが細かくなる（単調性を保つため。Check.requiredSubSteps）。
+// 鉄道は陸路の 30 倍強い（大量に速く運べる）。値は仮。
+{
+ "trail": {
+  "npcCostPerLbMile": 0.0002,
+  "npcGamma": 0.008,
+  "playerFreightPerLbMile": 0.0
+ },
+ "rail": {
+  "npcCostPerLbMile": 2.13e-05,
+  "npcGamma": 0.3,
+  "playerMilesPerDay": 200.0,
+  "playerFreightPerLbMile": 2.13e-05
+ }
+}

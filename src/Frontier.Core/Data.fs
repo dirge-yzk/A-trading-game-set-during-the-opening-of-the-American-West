@@ -1,0 +1,108 @@
+/// data/ の JSON を読み、参照の整合を確かめる。
+module Frontier.Core.Data
+
+open System.IO
+open System.Text.Json
+open System.Text.Json.Serialization
+open Frontier.Core.Model
+
+let jsonOptions =
+    let o =
+        JsonFSharpOptions
+            .Default()
+            .WithUnionInternalTag()
+            .WithUnionNamedFields()
+            .WithUnionTagName("type")
+            .WithUnionUnwrapFieldlessTags()
+            .WithSkippableOptionFields()
+            .ToJsonSerializerOptions()
+    o.PropertyNamingPolicy <- JsonNamingPolicy.CamelCase
+    o.ReadCommentHandling <- JsonCommentHandling.Skip
+    o.AllowTrailingCommas <- true
+    o
+
+let private read<'T> (dir: string) (name: string) : 'T =
+    let path = Path.Combine(dir, name)
+    try
+        JsonSerializer.Deserialize<'T>(File.ReadAllText path, jsonOptions)
+    with ex ->
+        failwithf "%s を読めない：%s" path ex.Message
+
+/// 参照の誤り（存在しない町・財・出来事を指している等）を全て集める。
+let validate (w: World) : string list =
+    let goods = w.Goods |> List.map _.Id |> Set.ofList
+    let towns = w.Towns |> List.map _.Id |> Set.ofList
+    let exts = w.Externals |> List.map _.Id |> Set.ofList
+    let routes = w.Routes |> List.map _.Id |> Set.ofList
+    let events = w.Chains |> List.collect _.Events |> List.map _.Id |> Set.ofList
+    let nodes = Set.union towns exts
+    [ for t in w.Towns do
+          for m in t.Markets do
+              if not (goods.Contains m.Good) then yield $"町 {t.Id} の市場が未知の財 {m.Good} を指す"
+              if m.Supply <= 0.0 then yield $"町 {t.Id} の {m.Good} の自給の度合いが正でない"
+              match m.LocalPrice with
+              | Some p when p <= 0.0<usd/qty> -> yield $"町 {t.Id} の {m.Good} の基準価格が正でない"
+              | _ -> ()
+          if t.Population <= 0.0 then yield $"町 {t.Id} の人口が正でない"
+      for e in w.Externals do
+          for KeyValue(g, _) in e.Prices do
+              if not (goods.Contains g) then yield $"外の市場 {e.Id} が未知の財 {g} を指す"
+      for r in w.Routes do
+          if not (nodes.Contains r.A) then yield $"街道 {r.Id} の端 {r.A} が無い"
+          if not (nodes.Contains r.B) then yield $"街道 {r.Id} の端 {r.B} が無い"
+          if r.Trail.IsNone && r.Rail.IsNone then yield $"街道 {r.Id} に陸路も鉄道も無い"
+      for g in w.Goods do
+          if g.BasePrice <= 0.0<usd/qty> || g.StockPerCapita <= 0.0<qty> then yield $"財 {g.Id} の基準価格か1人あたり在庫が正でない"
+          if g.Elasticity <= 0.0 then yield $"財 {g.Id} の弾力性が正でない"
+          if g.RecoveryPerDay <= 0.0</day> || g.RecoveryPerDay > 1.0</day> then yield $"財 {g.Id} の回復の速さが (0,1] の外"
+          if g.FloorShare <= 0.0 || g.FloorShare >= 1.0 then yield $"財 {g.Id} の床の割合が (0,1) の外"
+      for c in w.Chains do
+          for ev in c.Events do
+              for r in ev.Requires do
+                  if not (events.Contains r) then yield $"出来事 {ev.Id} の前提 {r} が無い"
+              match ev.CampTown with
+              | Some t when not (towns.Contains t) -> yield $"出来事 {ev.Id} の野営地 {t} が無い"
+              | _ -> ()
+              for eff in ev.Effects do
+                  match eff with
+                  | FoundTown t when not (towns.Contains t) -> yield $"出来事 {ev.Id} が未知の町 {t} を作る"
+                  | OpenRail r when not (routes.Contains r) -> yield $"出来事 {ev.Id} が未知の街道 {r} を開く"
+                  | SetExternalPrice(e, g, _) when not (exts.Contains e && goods.Contains g) ->
+                      yield $"出来事 {ev.Id} の外の値段 {e}/{g} が無い"
+                  | ScaleTarget(t, g, f) when not (towns.Contains t && goods.Contains g) || f <= 0.0 ->
+                      yield $"出来事 {ev.Id} の目標の倍率 {t}/{g} が不正"
+                  | _ -> ()
+          match c.Rail with
+          | Some r ->
+              if r.MinMilesPerDay <= 0.0<mi/day> || r.MaxMilesPerDay < r.MinMilesPerDay then
+                  yield $"鎖 {c.Id} の工事の速さの幅が不正"
+              for KeyValue(g, _) in r.CampDemand do
+                  if not (goods.Contains g) then yield $"鎖 {c.Id} の野営地の需要が未知の財 {g} を指す"
+          | None -> ()
+      for b in w.Buffalo do
+          for t in b.Towns do
+              if not (towns.Contains t) then yield $"バッファローの地域 {b.Id} の町 {t} が無い"
+          if not (goods.Contains b.RobeGood) then yield $"バッファローの地域 {b.Id} の毛皮の財が無い"
+          if not (exts.Contains b.HideMarket) then yield $"バッファローの地域 {b.Id} の皮の市場が無い"
+          if b.MinShare <= 0.0 then yield $"バッファローの地域 {b.Id} の下限の割合が正でない"
+      for ct in w.Contracts do
+          if not (towns.Contains ct.Town) then yield $"契約 {ct.Id} の町 {ct.Town} が無い"
+          if not (goods.Contains ct.Good) then yield $"契約 {ct.Id} の財 {ct.Good} が無い"
+          for r in ct.Requires do
+              if not (events.Contains r) then yield $"契約 {ct.Id} の前提 {r} が無い"
+      if not (goods.Contains w.Player.FoodGood) then yield "食料の財が無い" ]
+
+let load (dir: string) : World =
+    let w =
+        { Goods = read dir "goods.json"
+          Towns = read dir "towns.json"
+          Externals = read dir "externals.json"
+          Routes = read dir "routes.json"
+          Modes = read dir "modes.json"
+          Chains = read dir "chains.json"
+          Buffalo = read dir "buffalo.json"
+          Player = read dir "player.json"
+          Contracts = read dir "contracts.json" }
+    match validate w with
+    | [] -> w
+    | errs -> failwithf "データの参照の誤り：\n  %s" (String.concat "\n  " errs)

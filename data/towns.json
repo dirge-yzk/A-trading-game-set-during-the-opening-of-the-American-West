@@ -1,0 +1,594 @@
+// 町。人口と座標の出典は docs/research/up-corridor-1865-1870.md（座標は未検証）。supply は自給の度合い（全て仮。床の割合 0.4 より上にしておく＝下回ると交易が足りないとき値段が上限に張り付く）。
+[
+ {
+  "id": "omaha",
+  "name": "オマハ",
+  "kind": "town",
+  "lat": 41.26,
+  "lon": -95.94,
+  "population": 5500,
+  "markets": [
+   {
+    "good": "flour",
+    "supply": 1.0
+   },
+   {
+    "good": "bacon",
+    "supply": 1.2
+   },
+   {
+    "good": "coffee",
+    "supply": 0.6
+   },
+   {
+    "good": "sugar",
+    "supply": 0.6
+   },
+   {
+    "good": "salt",
+    "supply": 0.6
+   },
+   {
+    "good": "whiskey",
+    "supply": 1.0
+   },
+   {
+    "good": "tools",
+    "supply": 0.6
+   },
+   {
+    "good": "cloth",
+    "supply": 0.6
+   },
+   {
+    "good": "robes",
+    "supply": 0.5
+   }
+  ],
+  "note": "人口は 1860 年 1,883 と 1870 年 16,083 の幾何補間。UP の東の起点"
+ },
+ {
+  "id": "fort_kearny",
+  "name": "カーニー砦",
+  "kind": "fort",
+  "lat": 40.64,
+  "lon": -99.0,
+  "population": 500,
+  "markets": [
+   {
+    "good": "flour",
+    "supply": 0.5
+   },
+   {
+    "good": "bacon",
+    "supply": 0.5
+   },
+   {
+    "good": "coffee",
+    "supply": 0.5
+   },
+   {
+    "good": "sugar",
+    "supply": 0.5
+   },
+   {
+    "good": "salt",
+    "supply": 0.5
+   },
+   {
+    "good": "whiskey",
+    "supply": 0.5
+   },
+   {
+    "good": "tools",
+    "supply": 0.5
+   },
+   {
+    "good": "cloth",
+    "supply": 0.5
+   },
+   {
+    "good": "robes",
+    "supply": 1.5
+   }
+  ],
+  "note": "陸軍の砦と民間の集落（ドビータウン）。人口は仮"
+ },
+ {
+  "id": "north_platte",
+  "name": "ノースプラット",
+  "kind": "rail_town",
+  "lat": 41.12,
+  "lon": -100.77,
+  "population": 2000,
+  "markets": [
+   {
+    "good": "flour",
+    "supply": 0.5
+   },
+   {
+    "good": "bacon",
+    "supply": 0.5
+   },
+   {
+    "good": "coffee",
+    "supply": 0.5
+   },
+   {
+    "good": "sugar",
+    "supply": 0.5
+   },
+   {
+    "good": "salt",
+    "supply": 0.5
+   },
+   {
+    "good": "whiskey",
+    "supply": 0.5
+   },
+   {
+    "good": "tools",
+    "supply": 0.5
+   },
+   {
+    "good": "cloth",
+    "supply": 0.5
+   },
+   {
+    "good": "robes",
+    "supply": 1.0
+   }
+  ],
+  "note": "1866 年に UP が作った町。1866–67 年の冬の終点で約 2,000 人（True West）"
+ },
+ {
+  "id": "julesburg",
+  "name": "ジュールスバーグ",
+  "kind": "town",
+  "lat": 40.99,
+  "lon": -102.26,
+  "population": 300,
+  "markets": [
+   {
+    "good": "flour",
+    "supply": 0.5
+   },
+   {
+    "good": "bacon",
+    "supply": 0.5
+   },
+   {
+    "good": "coffee",
+    "supply": 0.5
+   },
+   {
+    "good": "sugar",
+    "supply": 0.5
+   },
+   {
+    "good": "salt",
+    "supply": 0.5
+   },
+   {
+    "good": "whiskey",
+    "supply": 0.5
+   },
+   {
+    "good": "tools",
+    "supply": 0.5
+   },
+   {
+    "good": "cloth",
+    "supply": 0.5
+   },
+   {
+    "good": "robes",
+    "supply": 1.0
+   }
+  ],
+  "note": "駅馬車の駅。1865 年 2 月に焼かれて再建。セジウィック砦が近い。人口は仮"
+ },
+ {
+  "id": "denver",
+  "name": "デンバー",
+  "kind": "town",
+  "lat": 39.74,
+  "lon": -104.99,
+  "population": 4500,
+  "markets": [
+   {
+    "good": "flour",
+    "supply": 0.5
+   },
+   {
+    "good": "bacon",
+    "supply": 0.5
+   },
+   {
+    "good": "coffee",
+    "supply": 0.5
+   },
+   {
+    "good": "sugar",
+    "supply": 0.5
+   },
+   {
+    "good": "salt",
+    "supply": 0.5
+   },
+   {
+    "good": "whiskey",
+    "supply": 0.5
+   },
+   {
+    "good": "tools",
+    "supply": 0.5
+   },
+   {
+    "good": "cloth",
+    "supply": 0.5
+   },
+   {
+    "good": "robes",
+    "supply": 0.5
+   }
+  ],
+  "note": "1858 年の金鉱の町。1870 年 4,759 人。1864–65 年に小麦粉が平時の約 4 倍になった"
+ },
+ {
+  "id": "central_city",
+  "name": "セントラルシティ",
+  "kind": "mining",
+  "lat": 39.8,
+  "lon": -105.51,
+  "population": 1200,
+  "markets": [
+   {
+    "good": "flour",
+    "supply": 0.5
+   },
+   {
+    "good": "bacon",
+    "supply": 0.5
+   },
+   {
+    "good": "coffee",
+    "supply": 0.5
+   },
+   {
+    "good": "sugar",
+    "supply": 0.5
+   },
+   {
+    "good": "salt",
+    "supply": 0.5
+   },
+   {
+    "good": "whiskey",
+    "supply": 0.5
+   },
+   {
+    "good": "tools",
+    "supply": 0.5
+   },
+   {
+    "good": "cloth",
+    "supply": 0.5
+   }
+  ],
+  "note": "金鉱の町。1860 年 598 人・1870 年 2,360 人の幾何補間"
+ },
+ {
+  "id": "cheyenne",
+  "name": "シャイアン",
+  "kind": "rail_town",
+  "lat": 41.14,
+  "lon": -104.82,
+  "population": 2300,
+  "markets": [
+   {
+    "good": "flour",
+    "supply": 0.5
+   },
+   {
+    "good": "bacon",
+    "supply": 0.5
+   },
+   {
+    "good": "coffee",
+    "supply": 0.5
+   },
+   {
+    "good": "sugar",
+    "supply": 0.5
+   },
+   {
+    "good": "salt",
+    "supply": 0.5
+   },
+   {
+    "good": "whiskey",
+    "supply": 0.5
+   },
+   {
+    "good": "tools",
+    "supply": 0.5
+   },
+   {
+    "good": "cloth",
+    "supply": 0.5
+   },
+   {
+    "good": "robes",
+    "supply": 0.5
+   }
+  ],
+  "note": "1867 年に UP が作った町。1869 年の準州の調査で 2,305 人"
+ },
+ {
+  "id": "fort_laramie",
+  "name": "ララミー砦",
+  "kind": "trading_post",
+  "lat": 42.21,
+  "lon": -104.56,
+  "population": 400,
+  "markets": [
+   {
+    "good": "flour",
+    "supply": 0.5
+   },
+   {
+    "good": "bacon",
+    "supply": 0.5
+   },
+   {
+    "good": "coffee",
+    "supply": 0.5
+   },
+   {
+    "good": "sugar",
+    "supply": 0.5
+   },
+   {
+    "good": "salt",
+    "supply": 0.5
+   },
+   {
+    "good": "whiskey",
+    "supply": 0.5
+   },
+   {
+    "good": "tools",
+    "supply": 0.5
+   },
+   {
+    "good": "cloth",
+    "supply": 0.5
+   },
+   {
+    "good": "robes",
+    "supply": 3.0
+   }
+  ],
+  "note": "交易所から陸軍の砦へ。ラコタ・シャイアン・アラパホとの交易と条約の場所。人口は仮"
+ },
+ {
+  "id": "laramie",
+  "name": "ララミー",
+  "kind": "rail_town",
+  "lat": 41.31,
+  "lon": -105.59,
+  "population": 1500,
+  "markets": [
+   {
+    "good": "flour",
+    "supply": 0.5
+   },
+   {
+    "good": "bacon",
+    "supply": 0.5
+   },
+   {
+    "good": "coffee",
+    "supply": 0.5
+   },
+   {
+    "good": "sugar",
+    "supply": 0.5
+   },
+   {
+    "good": "salt",
+    "supply": 0.5
+   },
+   {
+    "good": "whiskey",
+    "supply": 0.5
+   },
+   {
+    "good": "tools",
+    "supply": 0.5
+   },
+   {
+    "good": "cloth",
+    "supply": 0.5
+   }
+  ],
+  "note": "1868 年に UP が作った町。最初は約 700 人・1868 年末に約 4,000 人（NPS）。人口は仮"
+ },
+ {
+  "id": "green_river",
+  "name": "グリーンリバー",
+  "kind": "rail_town",
+  "lat": 41.53,
+  "lon": -109.47,
+  "population": 500,
+  "markets": [
+   {
+    "good": "flour",
+    "supply": 0.5
+   },
+   {
+    "good": "bacon",
+    "supply": 0.5
+   },
+   {
+    "good": "coffee",
+    "supply": 0.5
+   },
+   {
+    "good": "sugar",
+    "supply": 0.5
+   },
+   {
+    "good": "salt",
+    "supply": 0.5
+   },
+   {
+    "good": "whiskey",
+    "supply": 0.5
+   },
+   {
+    "good": "tools",
+    "supply": 0.5
+   },
+   {
+    "good": "cloth",
+    "supply": 0.5
+   }
+  ],
+  "note": "1868 年の UP の町。人口は仮"
+ },
+ {
+  "id": "fort_bridger",
+  "name": "ブリッジャー砦",
+  "kind": "fort",
+  "lat": 41.32,
+  "lon": -110.39,
+  "population": 300,
+  "markets": [
+   {
+    "good": "flour",
+    "supply": 0.5
+   },
+   {
+    "good": "bacon",
+    "supply": 0.5
+   },
+   {
+    "good": "coffee",
+    "supply": 0.5
+   },
+   {
+    "good": "sugar",
+    "supply": 0.5
+   },
+   {
+    "good": "salt",
+    "supply": 0.5
+   },
+   {
+    "good": "whiskey",
+    "supply": 0.5
+   },
+   {
+    "good": "tools",
+    "supply": 0.5
+   },
+   {
+    "good": "cloth",
+    "supply": 0.5
+   },
+   {
+    "good": "robes",
+    "supply": 0.5
+   }
+  ],
+  "note": "1843 年の交易所、のち陸軍の砦。1868 年にショショーニとの条約。人口は仮"
+ },
+ {
+  "id": "salt_lake",
+  "name": "ソルトレイクシティ",
+  "kind": "town",
+  "lat": 40.76,
+  "lon": -111.89,
+  "population": 10300,
+  "markets": [
+   {
+    "good": "flour",
+    "supply": 2.0
+   },
+   {
+    "good": "bacon",
+    "supply": 1.0
+   },
+   {
+    "good": "coffee",
+    "supply": 0.5
+   },
+   {
+    "good": "sugar",
+    "supply": 0.5
+   },
+   {
+    "good": "salt",
+    "supply": 3.0
+   },
+   {
+    "good": "whiskey",
+    "supply": 0.5
+   },
+   {
+    "good": "tools",
+    "supply": 0.5
+   },
+   {
+    "good": "cloth",
+    "supply": 0.5
+   }
+  ],
+  "note": "1847 年のモルモンの入植地。1870 年 12,854 人。ユタの小麦粉は 1861 年にデンバーへ運ばれていた。人口は補間"
+ },
+ {
+  "id": "ogden",
+  "name": "オグデン",
+  "kind": "town",
+  "lat": 41.22,
+  "lon": -111.97,
+  "population": 1900,
+  "markets": [
+   {
+    "good": "flour",
+    "supply": 1.5
+   },
+   {
+    "good": "bacon",
+    "supply": 1.0
+   },
+   {
+    "good": "coffee",
+    "supply": 0.5
+   },
+   {
+    "good": "sugar",
+    "supply": 0.5
+   },
+   {
+    "good": "salt",
+    "supply": 1.5
+   },
+   {
+    "good": "whiskey",
+    "supply": 0.5
+   },
+   {
+    "good": "tools",
+    "supply": 0.5
+   },
+   {
+    "good": "cloth",
+    "supply": 0.5
+   }
+  ],
+  "note": "モルモンの入植地。1860 年 1,164 人・1870 年 3,127 人の幾何補間"
+ }
+]
