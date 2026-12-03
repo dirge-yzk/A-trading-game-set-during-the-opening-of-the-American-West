@@ -38,7 +38,7 @@ let ``起こりうる全ての形で静的な検査が通る`` () =
 [<Fact>]
 let ``保証の見張り：単調・縮小・定義域の不変を乱数の点で確かめる`` () =
     let rnd = Random 4
-    for _, r in all.Value do
+    for c, r in all.Value do
         for KeyValue(_, gr) in r.Goods do
             let sys = gr.System
             if not sys.Cells.IsEmpty then
@@ -48,7 +48,9 @@ let ``保証の見張り：単調・縮小・定義域の不変を乱数の点�
                     let t = randomIn rnd sys
                     let fs, ft = F s, F t
                     // 縮小
-                    Assert.True(norm1 fs ft <= gr.Check.Rho * norm1 s t + 1e-9, $"{sys.Good.Id}：縮小が破れた")
+                    // 許容は相対で取る（ρ が 1 に近いと、在庫の大きさ × 丸め誤差が絶対の許容を超える）
+                    let n = norm1 s t
+                    Assert.True(norm1 fs ft <= gr.Check.Rho * n + 1e-9 + 1e-12 * n, $"{Config.describe world.Value c}／{sys.Good.Id}：縮小が破れた（{norm1 fs ft / n} > ρ {gr.Check.Rho}）")
                     // 定義域の不変
                     sys.Cells |> List.iteri (fun i c -> Assert.True(fs[i] >= c.Floor - 1e-9 && fs[i] <= c.Ceil + 1e-9, $"{sys.Good.Id}/{c.Town}：定義域の外へ出た"))
                     // 単調：成分ごとに大きい点は、行き先も成分ごとに大きい
@@ -86,6 +88,17 @@ let ``平衡はただ1つ：床から始めても上端から始めても同じ�
                     let theory = (gr.Check.Rho ** float n) * norm1 s0 star + st.ErrorBound * 2.0
                     Assert.True(d <= theory + 1e-6, $"{sys.Good.Id}：平衡へ近づく速さが理論より遅い（{d} > {theory}）")
             | None -> failwith "平衡が出ていない"
+
+[<Fact>]
+let ``頭打ちの回復でも平衡は直線の式と同じ：行商人がいなければ世界は変わらない`` () =
+    let w = world.Value
+    let lin = { w with Goods = w.Goods |> List.map (fun g -> { g with RecoverySlowShare = Some 1.0 }) }
+    for c, r in all.Value |> List.truncate 30 do
+        let rl = Analysis.run lin c
+        for KeyValue(g, gr) in r.Goods do
+            let a, b = gr.Steady.Value, rl.Goods[g].Steady.Value
+            for KeyValue(v, x) in a.Stocks do
+                Assert.True(abs (x - b.Stocks[v]) <= 1e-6 * max 1.0 x, $"{Config.describe w c}／{g}／{v}：{x} と {b.Stocks[v]}")
 
 [<Fact>]
 let ``平衡の誤差の上限は小さい`` () =

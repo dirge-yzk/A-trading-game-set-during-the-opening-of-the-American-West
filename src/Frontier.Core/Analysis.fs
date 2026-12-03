@@ -21,8 +21,17 @@ let run (w: World) (c: Config) : ConfigResult =
     let goods =
         w.Goods
         |> List.map (fun g ->
-            let n = Check.requiredSubSteps (Market.build w st g 1)
-            let sys = Market.build w st g n
+            // 1段目：直線の回復で組み、平衡＝普段の在庫を出す。2段目：普段の在庫のまわりで頭打ちの回復で組む。
+            // 回復の傾きはどちらも −k 以上なので、刻みの数は同じでよい。
+            let n = Check.requiredSubSteps (Market.build w st g 1 None)
+            let first = Market.build w st g n None
+            let rho1 = (Check.check first).Rho
+            let normal =
+                if rho1 < 1.0 then
+                    let s0 = Solve.steady first rho1 tolerance
+                    Some(first.Cells |> List.map (fun c -> c.Town, s0.Stocks[c.Var]) |> Map.ofList)
+                else None
+            let sys = match normal with Some _ -> Market.build w st g n normal | None -> first
             let chk = Check.check sys
             let chk = { chk with Violations = chk.Violations @ Check.priceIsDecreasing sys }
             let steady = if chk.Rho < 1.0 then Some(Solve.steady sys chk.Rho tolerance) else None

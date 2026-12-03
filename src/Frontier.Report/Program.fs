@@ -211,8 +211,8 @@ let playReport (w: World) (knowledge: Sim.Knowledge) (start: DateOnly) (rows: Si
         line "- 行商人の知っていること：**神の目線**。全ての町のその日の値段と平衡の値段を知っている"
     line ""
     line $"- 行商人：オマハから、所持金 $300・{w.Player.Outfits.Head.Name}で始める"
-    line "- 行商人の方針（欲張り）：知っている値段で、近い町を最大3か所まで順に寄る道筋を比べ、1日あたりの見込み利益が一番大きい物を選ぶ。道筋ごとに、何種類の財をどこで買ってどこで売るかを割り当てる（積み合わせ）。この町での売り買いだけをして次の町へ出て、着いたら選び直す。神の目線のときは、行き先の値段を「その日の値段」と「平衡の値段」の安い方で見積もる"
-    line "- 編成の買い替え：次の編成との差（荷馬車と家畜）をその町の市場で売り買いする。正味の代金の2倍の所持金があれば替える"
+    line "- 行商人の方針（欲張り）：知っている値段で、近い町を最大3か所まで順に寄る道筋を比べ、1日あたりの見込み利益が一番大きい物を選ぶ。道筋ごとに、何種類の財をどこで買ってどこで売るかを割り当てる（積み合わせ）。選んだ道筋は終わりまで予定どおりに進み、終わりの町で選び直す。霧のときは、値段を知らない町を基準価格だと見込む。神の目線のときは、行き先の値段を「その日の値段」と「平衡の値段」の安い方で見積もる"
+    line "- 編成の買い替え：次の編成との差（荷馬車と家畜）をその町の市場で売り買いする。正味の代金の2倍の所持金があり、次の編成で組める一番良い道筋の1日あたりの見込みが今より大きいときだけ替える"
     line "- 見えない商人の流れ：その日の流量（1刻みの流量 × 刻みの数）。金額の大きい順に3本"
     line "- 全ての日の数字は playthrough.csv"
     line ""
@@ -249,13 +249,13 @@ let playReport (w: World) (knowledge: Sim.Knowledge) (start: DateOnly) (rows: Si
 let compareReport (w: World) (runs: (string * Sim.Row list) list) =
     let sb = StringBuilder()
     let line (s: string) = sb.AppendLine s |> ignore
-    let sale = Text.RegularExpressions.Regex(@"（平均 \$[0-9.]+・仕入れとの差 \$(-?[0-9.]+)）")
+    let sale = Text.RegularExpressions.Regex(@"（平均 \$[0-9.]+・仕入れとの差 \$(-?[0-9.]+)[^）]*）")
     line "# 神の目線と戦場の霧"
     line ""
     line "同じ世界・同じ行商人の方針で、知っていることだけを変えて回した結果です。"
     line ""
-    line ("| 年 | " + (runs |> List.map (fun (n, _) -> $"{n}：売った回数 | {n}：利益 | {n}：損をした回数 | {n}：道筋 | {n}：1回の売りの財の数（平均） | {n}：待った日") |> String.concat " | ") + " |")
-    line ("|---|" + (runs |> List.collect (fun _ -> [ "---"; "---"; "---"; "---"; "---"; "---" ]) |> String.concat "|") + "|")
+    line ("| 年 | " + (runs |> List.map (fun (n, _) -> $"{n}：売った回数 | {n}：利益 | {n}：損をした回数 | {n}：道筋 | {n}：1回の売りの財の数（平均） | {n}：区間の種類 | {n}：一番多い区間の割合 | {n}：待った日") |> String.concat " | ") + " |")
+    line ("|---|" + (runs |> List.collect (fun _ -> [ "---"; "---"; "---"; "---"; "---"; "---"; "---"; "---" ]) |> String.concat "|") + "|")
     let years = runs |> List.collect (fun (_, rows) -> rows |> List.map (fun r -> r.Date.Year)) |> List.distinct |> List.sort
     for y in years do
         let cols =
@@ -269,11 +269,21 @@ let compareReport (w: World) (runs: (string * Sim.Row list) list) =
                 [ string diffs.Length; money (List.sum diffs); string (diffs |> List.filter (fun d -> d < 0.0) |> List.length)
                   string (count "道筋を決める")
                   perSell.ToString("0.0", Globalization.CultureInfo.InvariantCulture)
+                  // 区間（出発した町 → 次の町）の種類と、一番多い区間が全ての出発に占める割合
+                  let legs =
+                      rs |> List.collect (fun r ->
+                          r.Actions |> List.choose (fun a ->
+                              let m = Text.RegularExpressions.Regex.Match(a, "^→ (.+?)へ出発")
+                              if m.Success then Some(r.Where.Split(" → ")[0], m.Groups[1].Value) else None))
+                  string (legs |> List.distinct |> List.length)
+                  (if legs.IsEmpty then "—" else
+                       let top = legs |> List.countBy id |> List.maxBy snd |> snd
+                       (100.0 * float top / float legs.Length).ToString("0", Globalization.CultureInfo.InvariantCulture) + "%")
                   string (count "で待つ") ])
         line ($"| {y} | " + String.concat " | " cols + " |")
     line ""
     line ("| 終わりの所持金 | " + (runs |> List.map (fun (n, rows) -> $"{n}：{money (List.last rows).Money}") |> String.concat " | ") + " |")
-    line "|---|---|"
+    line ("|---|" + (runs |> List.map (fun _ -> "---") |> String.concat "|") + "|")
     sb.ToString()
 
 let playCsv (w: World) (rows: Sim.Row list) =
@@ -299,11 +309,14 @@ let main argv =
         let sw = Diagnostics.Stopwatch.StartNew()
         let rows = Sim.run w Sim.Fog start "omaha" 300.0 days
         let god = Sim.run w Sim.Omniscient start "omaha" 300.0 days
+        // 比べ：前の回復の式（目標との差に比例して戻る直線の式）の世界
+        let linear = { w with Goods = w.Goods |> List.map (fun g -> { g with RecoverySlowShare = Some 1.0 }) }
+        let lin = Sim.run linear Sim.Fog start "omaha" 300.0 days
         Directory.CreateDirectory outDir |> ignore
         File.WriteAllText(Path.Combine(outDir, "playthrough.md"), playReport w Sim.Fog start rows 120)
         File.WriteAllText(Path.Combine(outDir, "playthrough.csv"), playCsv w rows)
         File.WriteAllText(Path.Combine(outDir, "playthrough-omniscient.md"), playReport w Sim.Omniscient start god 0)
-        File.WriteAllText(Path.Combine(outDir, "fog.md"), compareReport w [ "神の目線", god; "戦場の霧", rows ])
+        File.WriteAllText(Path.Combine(outDir, "fog.md"), compareReport w [ "神の目線", god; "戦場の霧", rows; "霧・前の回復の式", lin ])
         eprintfn "%d ターン・%d ms" rows.Length sw.ElapsedMilliseconds
         0
     else

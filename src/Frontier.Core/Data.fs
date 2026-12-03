@@ -55,6 +55,12 @@ let validate (w: World) : string list =
           if g.BasePrice <= 0.0<usd/qty> || g.StockPerCapita <= 0.0<qty> then yield $"財 {g.Id} の基準価格か1人あたり在庫が正でない"
           if g.Elasticity <= 0.0 then yield $"財 {g.Id} の弾力性が正でない"
           if g.RecoveryPerDay <= 0.0</day> || g.RecoveryPerDay > 1.0</day> then yield $"財 {g.Id} の回復の速さが (0,1] の外"
+          match g.RecoveryBand with
+          | Some b when b < 0.0 -> yield $"財 {g.Id} の回復の幅が負"
+          | _ -> ()
+          match g.RecoverySlowShare with
+          | Some x when x <= 0.0 || x > 1.0 -> yield $"財 {g.Id} の幅の外の回復の割合が (0,1] の外"
+          | _ -> ()
           if g.FloorShare <= 0.0 || g.FloorShare >= 1.0 then yield $"財 {g.Id} の床の割合が (0,1) の外"
           match g.Staple with
           | Some sp when sp.DefaultSupply <= g.FloorShare ->

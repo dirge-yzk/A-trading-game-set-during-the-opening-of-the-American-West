@@ -17,7 +17,7 @@
 ///   Omniscient … 神の目線。全ての町のその日の在庫と平衡を知っている（比べるための物）
 ///   Fog        … 戦場の霧。今いる町のその日の値段と、隣の町（道1本でつながる町）の噂だけが入る。
 ///                噂は「距離 / 噂の速さ」日前の値段（乱数は使わない＝古いことが霧）。一度知った値段は覚えているが古くなる。
-///                計画は知っている値段だけで立てる（知らない町へは仕入れに行かない・売りにも行かない）
+///                計画は知っている値段で立てる。知らない町の値段は、その財の普通の値段（基準価格）と見込む
 /// 旅の見込み（1日あたり）が「町で待つ1日の費用（宿・食事・餌）」より悪ければ、食料の30日分を残して積荷を売り、待つ。少し損をする旅でも、待つより損が小さければ出る。次の編成との差額の2倍の所持金があれば、その町の市場で荷馬車と家畜を売り買いして替える。
 module Frontier.Core.Sim
 
@@ -116,12 +116,16 @@ let planLookup (s: State) (origin: string) : Trip.CellLookup =
             Some(c, max st eq)
         | x -> x
 
-/// 戦場の霧の見積もり：今いる町だけその日の在庫、ほかの町は知っている在庫（知らなければ計画に使えない）。
+/// 戦場の霧の見積もり：今いる町だけその日の在庫、ほかの町は知っている在庫。
+/// 値段を知らない町は「その財の普通の値段（基準価格）」で売り買いできると見込む（行ってみないと分からない＝新規開拓の期待値）。
 let fogLookup (s: State) (here: string) : Trip.CellLookup =
     fun good town ->
         match cellOf s good town with
         | Some(c, st) when town = here -> Some(c, st)
-        | Some(c, _) -> Map.tryFind (town, good) s.Player.Known |> Option.map (fun k -> c, k.Stock)
+        | Some(c, _) ->
+            match Map.tryFind (town, good) s.Player.Known with
+            | Some k -> Some(c, k.Stock)
+            | None -> Some(c, c.Ref)
         | None -> None
 
 /// 今いる町の値段を見て、隣の町の噂を聞く。噂は「距離 / 噂の速さ」日前の在庫。
@@ -350,7 +354,7 @@ let private act (w: World) (s: State) (p0: Player) : Player * Map<string, Map<st
             match s.Knowledge with
             | Fog -> fogLookup cur here
             | Omniscient -> planLookup cur here
-        // 値段を1つも知らない町には寄らない（通り過ぎるのはよい）
+        // 扱う財が1つも無い町には寄らない（通り過ぎるのはよい）
         let usable t = w.Goods |> List.exists (fun g -> g.IsCargo && (lookup g.Id t).IsSome)
         let aboard = p.Cargo |> Map.map (fun _ c -> c.Qty)
         // 比べる元：積んでいる物を全部ここで売った売上。道筋の得は、これより良くなる分で測る

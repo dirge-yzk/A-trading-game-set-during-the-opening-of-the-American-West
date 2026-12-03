@@ -2,7 +2,15 @@
 ///
 /// 町 i の在庫 S_i の1刻みの更新（1日を SubSteps 個の刻みに分ける。刻みの長さ dt = 1/SubSteps 日）：
 ///   S_i' = max(床_i, 局所_i(S_i) − Σ 出ていく流れ + Σ 入ってくる流れ)
-///   局所_i(S) = S + k·dt·(目標_i − S) − 野営地の需要·dt·充足(S)
+///   局所_i(S) = S + k·dt·回復_i(S) − 野営地の需要·dt·充足(S)
+///   回復_i(S) = (目標_i − 普段_i) + ψ(普段_i − S)
+///   ψ(x) = 遅い割合·x + (1 − 遅い割合)·clamp(x, ± 幅·普段_i)  … 普段の在庫から大きく外れると戻るのが遅くなる
+///   普段_i：その世界の形での平衡の在庫（見えない商人の流れも込み）。2段で組む：
+///     1段目は ψ(x) = x（目標へ差に比例して戻る直線の式）で組み、平衡を解いて 普段_i とする。
+///     2段目は上の ψ で組む。S = 普段_i で 回復 は直線の式と同じ値になるので、平衡は1段目と変わらない。
+///   流れも同じ形：流れ(a→b) = G_ab·dt·[普段の流れ + ψ'(不感帯(…) − 普段の流れ)]、ψ' の幅は ± 幅·両端の普段の値段の平均。
+///   ＝行商人がいなければ世界は直線の式と同じ。行商人が一度に大きく崩した在庫だけが、ゆっくり戻る
+///     （町の自前の回復も、見えない商人の運び込み・運び出しも、普段から大きく外れた分は遅い割合でしか動かない）。
 ///   流れ(a→b) = G_ab·dt · 不感帯(価格_b − 価格_a, 輸送費_ab)
 /// 刻みを細かくすると、1刻みの流れが行き過ぎない（単調性が保てる）まま、1日あたり強い流れを使える。
 /// 単調で縮小的な写像を何回つないでも単調で縮小的なので、1日の写像にも保証が残る。
@@ -28,6 +36,11 @@ type Cell =
       P0: float
       Eps: float
       K: float
+      /// 普段の在庫（1段目の平衡。1段目では目標）
+      Normal: float
+      /// 回復の幅（普段の在庫に対する割合。1段目では ∞）と、幅の外での回復の速さの割合
+      Band: float
+      Slow: float
       Camp: float
       /// 野営地の充足率が 0 から 1 に上がる在庫の幅（Market.build の注）
       Ramp: float
@@ -63,6 +76,11 @@ type System =
 
 let varOf (town: string) = "S:" + town
 
+/// 回復の幅（目標に対する割合）の既定。在庫が目標からこれより外れた分は、戻るのが遅くなる
+let defaultRecoveryBand = 0.05
+/// 幅の外での回復の速さの割合の既定
+let defaultRecoverySlowShare = 0.2
+
 let priceExpr (p0: float) (ref': float) (eps: float) (s: Expr) = k p0 *. Pow(s *. k (1.0 / ref'), -eps)
 let priceAt (c: Cell) (s: float) = c.P0 * (s / c.Ref) ** (-c.Eps)
 
@@ -88,7 +106,8 @@ let marketOf (g: Good) (t: Town) : MarketSpec option =
 
 let modeParams (w: World) (mode: string) = if mode = "rail" then w.Modes.Rail else w.Modes.Trail
 
-let build (w: World) (st: State) (g: Good) (subSteps: int) : System =
+/// normal：町ごとの普段の在庫（None なら直線の回復で組む＝1段目）。
+let build (w: World) (st: State) (g: Good) (subSteps: int) (normal: Map<string, float> option) : System =
     let dt = 1.0 / float subSteps
     let markets =
         [ for t in w.Towns do
@@ -104,6 +123,8 @@ let build (w: World) (st: State) (g: Good) (subSteps: int) : System =
             | Some q when t = town -> Some(float q, ch.Rail |> Option.map (fun r -> float r.CampBufferDays) |> Option.defaultValue 0.0)
             | _ -> None)
     let k' = float g.RecoveryPerDay
+    let band = g.RecoveryBand |> Option.defaultValue defaultRecoveryBand
+    let slow = g.RecoverySlowShare |> Option.defaultValue defaultRecoverySlowShare
     let basic =
         [ for KeyValue(town, m) in markets do
               let townRec = w.Towns |> List.find (fun x -> x.Id = town)
@@ -116,10 +137,19 @@ let build (w: World) (st: State) (g: Good) (subSteps: int) : System =
               // 充足率の幅：町の在庫の幅（基準 − 床）と、野営地が自分で持つ蓄え（需要 × 蓄えの日数）の大きい方。
               // 小さな町に大きな野営地が来ても、消費の傾きは 1/蓄えの日数 以下に収まる（単調性のため）。
               let ramp = max (ref' - floor) (camps town |> List.sumBy (fun (q, d) -> q * d))
-              let local = s +. k (k' * dt) *. (k target -. s) -. k (camp * dt) *. satisfaction floor ramp s
+              // 回復：普段の在庫からのずれの「遅い割合」はそのまま、残りは ± 幅 × 普段 で頭打ち。
+              // 傾きは常に −k·遅い割合 〜 −k の間（単調で縮む）。普段の近くでは直線の式と同じ
+              let n, recovery =
+                  match normal |> Option.bind (Map.tryFind town) with
+                  | Some n ->
+                      let dev = k n -. s
+                      n, k (target - n) +. k slow *. dev +. k (1.0 - slow) *. clamp (-band * n) (band * n) dev
+                  | None -> target, k target -. s
+              let local = s +. k (k' * dt) *. recovery -. k (camp * dt) *. satisfaction floor ramp s
               yield
                   { Town = town; Var = varOf town; Ref = ref'; Target = target; Floor = floor; Ceil = nan
-                    P0 = p0; Eps = g.Elasticity; K = k'; Camp = camp; Ramp = ramp
+                    P0 = p0; Eps = g.Elasticity; K = k'; Normal = n
+                    Band = (if normal.IsSome then band else infinity); Slow = slow; Camp = camp; Ramp = ramp
                     Price = priceExpr p0 ref' g.Elasticity s; Local = local } ]
     let cellOf = basic |> List.map (fun c -> c.Town, c) |> Map.ofList
     let endpoint (id: string) =
@@ -132,6 +162,10 @@ let build (w: World) (st: State) (g: Good) (subSteps: int) : System =
         match ep with
         | Inner t -> cellOf[t].Price
         | Outer e -> k (float (st.ExtPrice e g.Id).Value)
+    let normalPrice ep =
+        match ep with
+        | Inner t -> priceAt cellOf[t] cellOf[t].Normal
+        | Outer e -> float (st.ExtPrice e g.Id).Value
     let scaleOf ep =
         match ep with
         | Inner t -> Some(cellOf[t].Ref, cellOf[t].P0)
@@ -195,9 +229,23 @@ let build (w: World) (st: State) (g: Good) (subSteps: int) : System =
                       let gg =
                           [ scaleOf ea; scaleOf eb ] |> List.choose id
                           |> List.map (fun (r, p) -> float mp.NpcGamma * r / p) |> List.max
+                      let dz = DeadZone(priceOf eb -. priceOf ea, cost)
+                      // 2段目：普段の流れのまわりで頭打ち。普段からのずれの「遅い割合」はそのまま、
+                      // 残りは ± 幅 × 両端の普段の値段の平均 で頭打ち（見えない商人もすぐには大きく動かない）。
+                      // 値段の差について単調（傾き 遅い割合〜1 倍）で、普段の在庫では直線の式と同じ流れになる。
+                      let resp =
+                          match normal with
+                          | Some _ ->
+                              let pa, pb = normalPrice ea, normalPrice eb
+                              let d = pb - pa
+                              let fn = if d > cost then d - cost elif d < -cost then d + cost else 0.0
+                              let b = band * (pa + pb) / 2.0
+                              let dev = dz -. k fn
+                              k fn +. k slow *. dev +. k (1.0 - slow) *. clamp (-b) b dev
+                          | None -> dz
                       yield
                           { Route = String.concat "+" routes; Mode = mode; A = ea; B = eb; G = gg; Cost = cost
-                            Expr = k (gg * dt) *. DeadZone(priceOf eb -. priceOf ea, cost) } ]
+                            Expr = k (gg * dt) *. resp } ]
     // 不変の定義域の上端：入ってくる流れの上限 I_max を使い、上端 = 目標 + I_max / k。
     // 相手の価格は床で最大、自分の価格は 0 以上、なので入る流れ ≤ G·max(0, 相手の最大価格 − 輸送費)。
     let maxPrice ep =
@@ -214,7 +262,14 @@ let build (w: World) (st: State) (g: Good) (subSteps: int) : System =
                     match other with
                     | Some o -> f.G * max 0.0 (maxPrice o - f.Cost)
                     | None -> 0.0)
-            { c with Ceil = max c.Target c.Ref + inflowMax / c.K })
+            // 在庫の上限：回復で減る量が流れ込む量の最大を上回る在庫。
+            // 普段 n から x 上で ψ(x) ≥ D（D = 流れ込む最大 / k + 目標 − n）なら、その上では在庫は増えない。
+            // 幅の外では回復が遅いので、その分だけ上限が高くなる。直線の式（幅 = ∞）なら 上限 = 目標 + 流れ込む最大 / k
+            let reach =
+                let d = max 0.0 (inflowMax / c.K + c.Target - c.Normal)
+                let b = c.Band * c.Normal
+                if d <= b then d else b + (d - b) / c.Slow
+            { c with Ceil = max (max c.Target c.Ref) (c.Normal + reach) })
     let rawOf (c: Cell) =
         flows
         |> List.fold
