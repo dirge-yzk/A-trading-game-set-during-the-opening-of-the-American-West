@@ -6,6 +6,7 @@
 ///   reports/checks.md  … 起こりうる全ての世界の形についての静的な検査（単調性・縮小率・バッファロー）
 ///   reports/history.md … 史実の順路の各形の平衡の価格、鉄道の開通の見込み、儲かる旅、納品契約
 ///   reports/towns.md   … 町の特色（名物・高い物・物価の水準・似すぎた町の組）
+///   play：reports/playthrough*.md・fog.md・features.md … 1日1ターンで回した記録と、仕組みの入り切りの比べ
 module Frontier.Report.Program
 
 open System
@@ -213,6 +214,10 @@ let playReport (w: World) (knowledge: Sim.Knowledge) (start: DateOnly) (rows: Si
     line $"- 行商人：オマハから、所持金 $300・{w.Player.Outfits.Head.Name}で始める"
     line "- 行商人の方針（欲張り）：知っている値段で、近い町を最大3か所まで順に寄る道筋を比べ、1日あたりの見込み利益が一番大きい物を選ぶ。道筋ごとに、何種類の財をどこで買ってどこで売るかを割り当てる（積み合わせ）。選んだ道筋は終わりまで予定どおりに進み、終わりの町で選び直す。霧のときは、値段を知らない町を基準価格だと見込む。神の目線のときは、行き先の値段を「その日の値段」と「平衡の値段」の安い方で見積もる"
     line "- 編成の買い替え：次の編成との差（荷馬車と家畜）をその町の市場で売り買いする。正味の代金の2倍の所持金があり、次の編成で組める一番良い道筋の1日あたりの見込みが今より大きいときだけ替える"
+    line "- 運送契約：今いる町の依頼（その日の陸路の流れから出る）を、道筋の空いた積荷に載せて運ぶ。報酬は固定（前金は引き受けたとき、残りは届けたとき）。荷は荷主の物で、町の市場には出ない"
+    line "- 情報（霧のとき）：新聞のある町では新聞を買う（全ての町の値段が道のりの分だけ古く入る・鉄道の工事の報つき）。電信局のある町では、所持金が $150 以上なら、近い電信局の町のうち値段が 10 日より古い所を 2 か所まで問い合わせる（前日の値段）"
+    line "- 預ける：道筋の終わりで「編成で行く」と「編成を預けて人と積荷だけ鉄道で行く」を比べて良い方。預けた編成はその町でしか受け取れない"
+    line "- 引退：待つ日が 60 日続いたら引退する（積荷を売り、資産で結末が決まる）"
     line "- 見えない商人の流れ：その日の流量（1刻みの流量 × 刻みの数）。金額の大きい順に3本"
     line "- 全ての日の数字は playthrough.csv"
     line ""
@@ -236,13 +241,27 @@ let playReport (w: World) (knowledge: Sim.Knowledge) (start: DateOnly) (rows: Si
     line ""
     let towns = [ "omaha"; "north_platte"; "cheyenne"; "denver"; "salt_lake" ]
     let head = towns |> List.collect (fun t -> shown |> List.map (fun g -> $"{townName w t} {goodName w g}"))
-    line ("| 日付 | " + String.concat " | " head + " | バッファロー | 所持金 |")
-    line ("|---|" + String.concat "|" (head |> List.map (fun _ -> "---")) + "|---|---|")
+    line ("| 日付 | " + String.concat " | " head + " | バッファロー | 所持金 | 資産 |")
+    line ("|---|" + String.concat "|" (head |> List.map (fun _ -> "---")) + "|---|---|---|")
     for r in rows do
         if r.Date.Day = 1 then
             let cellsP = towns |> List.collect (fun t -> shown |> List.map (fun g -> Map.tryFind (t, g) r.Prices |> Option.map money |> Option.defaultValue "—"))
             let buf = r.Buffalo |> Seq.map (fun (KeyValue(_, v)) -> f2 v) |> String.concat " "
-            line ($"| {date r.Date} | " + String.concat " | " cellsP + $" | {buf} | {money r.Money} |")
+            line ($"| {date r.Date} | " + String.concat " | " cellsP + $" | {buf} | {money r.Money} | {money r.NetWorth} |")
+    line ""
+    line "## 結末"
+    line ""
+    let last = List.last rows
+    let st = last.Stats
+    match last.Retired with
+    | Some(e, v) ->
+        let d = rows |> List.find (fun r -> r.Retired.IsSome)
+        line $"- {date d.Date} に引退：資産 {money v}　「{e.Name}」{e.Text}"
+    | None ->
+        let e = Sim.endingOf w last.NetWorth
+        line $"- 最後の日まで行商を続けた：資産 {money last.NetWorth}　ここで引退すれば「{e.Name}」{e.Text}"
+    line $"- 走った距離 {f0 st.Miles} マイル・運んだ重さ {f0 (st.HauledLb / 2000.0)} トン・寄った町 {st.Visited.Count}"
+    line $"- 運送：届けた {st.ConsignDone} 件・遅れた {st.ConsignLate} 件・報酬 {money st.ConsignFees}　情報の代金 {money st.InfoSpent}　鉄道だけで動いた日 {st.RailOnlyDays}"
     sb.ToString()
 
 /// 神の目線と戦場の霧の比べ（年ごと）。
@@ -252,7 +271,7 @@ let compareReport (w: World) (runs: (string * Sim.Row list) list) =
     let sale = Text.RegularExpressions.Regex(@"（平均 \$[0-9.]+・仕入れとの差 \$(-?[0-9.]+)[^）]*）")
     line "# 神の目線と戦場の霧"
     line ""
-    line "同じ世界・同じ行商人の方針で、知っていることだけを変えて回した結果です。"
+    line "同じ世界・同じ行商人の方針で、知っていることだけを変えて回した結果です（神の目線と戦場の霧は、行商人だけの仕組みが全てあり。比べに、仕組みなしの霧も並べる）。"
     line ""
     line ("| 年 | " + (runs |> List.map (fun (n, _) -> $"{n}：売った回数 | {n}：利益 | {n}：損をした回数 | {n}：道筋 | {n}：1回の売りの財の数（平均） | {n}：区間の種類 | {n}：一番多い区間の割合 | {n}：待った日") |> String.concat " | ") + " |")
     line ("|---|" + (runs |> List.collect (fun _ -> [ "---"; "---"; "---"; "---"; "---"; "---"; "---"; "---" ]) |> String.concat "|") + "|")
@@ -286,6 +305,81 @@ let compareReport (w: World) (runs: (string * Sim.Row list) list) =
     line ("|---|" + (runs |> List.map (fun _ -> "---") |> String.concat "|") + "|")
     sb.ToString()
 
+/// 比べる回し方：全部あり・全部なし・1つずつ足した物（霧）と、神の目線（全部あり）
+let featureConfigs =
+    let all, none = Sim.allFeatures, Sim.noFeatures
+    [ "霧・全部あり", Sim.Fog, all
+      "霧・全部なし", Sim.Fog, none
+      "霧・運送だけ", Sim.Fog, { none with Freight = true }
+      "霧・情報だけ", Sim.Fog, { none with Info = true }
+      "霧・預けるだけ", Sim.Fog, { none with Storage = true }
+      "霧・引退だけ", Sim.Fog, { none with Retire = true }
+      "神の目線・全部あり", Sim.Omniscient, all ]
+
+/// 序盤を越えられるか：始めの所持金を変えて 1867 年の終わりまで回し、資産を並べる。
+let earlyReport (w: World) (start: DateOnly) (moneys: float list) (results: (string * (float * float * bool) list) list) =
+    let sb = StringBuilder()
+    let line (s: string) = sb.AppendLine s |> ignore
+    line "# 序盤を越えられるか（始めの所持金を変えた比べ）"
+    line ""
+    line $"{date start} にオマハから始め、1867-12-31 の資産を並べる。序盤の行商人は所持金が薄く、小さな差で行き先が変わり、その後が大きく分かれる"
+    line "（乱数は無いが、行商人の選び方が欲張りなので、始めの差が増幅される）。1回の結果で仕組みの効き目を決めないための表。"
+    line ""
+    line "- 越えた：資産 $1,000 以上"
+    line "- 引：引退した（待つ日が 60 日続いた）"
+    line ""
+    line ("| 回し方 | 越えた | " + (moneys |> List.map (fun m -> "$" + f0 m) |> String.concat " | ") + " |")
+    line ("|---|---|" + (moneys |> List.map (fun _ -> "---") |> String.concat "|") + "|")
+    for name, xs in results do
+        let ok = xs |> List.filter (fun (_, v, _) -> v >= 1000.0) |> List.length
+        let cells = xs |> List.map (fun (_, v, r) -> (if r then "引 " else "") + "$" + f0 v)
+        line ($"| {name} | {ok}/{xs.Length} | " + String.concat " | " cells + " |")
+    sb.ToString()
+
+/// 行商人だけの仕組み（運送・情報・預ける・引退）を入り切りして比べる。
+let featuresReport (w: World) (runs: (string * Sim.Row list) list) =
+    let sb = StringBuilder()
+    let line (s: string) = sb.AppendLine s |> ignore
+    line "# 行商人だけの仕組みの比べ"
+    line ""
+    line "運送契約（前金つき）・情報を買う（新聞と電信）・編成を預けて鉄道で動く・引退、を入り切りして回した結果です。"
+    line "どれも世界の状態を読むだけで、町の在庫には書き戻しません（運送の荷は荷主の物で、市場に出ない）。値は data/services.json（全て仮）。"
+    line ""
+    line "## 終わり（引退したならその日、しなければ最後の日）"
+    line ""
+    line "| 回し方 | 資産 | 結末 | 引退した日 | 運送（届けた・遅れた） | 運送の報酬 | 情報の代金 | 鉄道だけで動いた日 | 待った日 | 走った距離 | 運んだ重さ | 寄った町 |"
+    line "|---|---|---|---|---|---|---|---|---|---|---|---|"
+    for name, rows in runs do
+        let last = List.last rows
+        let st = last.Stats
+        let retiredOn = rows |> List.tryFind (fun r -> r.Retired.IsSome) |> Option.map (fun r -> date r.Date) |> Option.defaultValue "—"
+        let ending = match last.Retired with Some(e, _) -> e | None -> Sim.endingOf w last.NetWorth
+        let waited = rows |> List.sumBy (fun r -> r.Actions |> List.filter (fun a -> a.Contains "で待つ") |> List.length)
+        line $"| {name} | {money last.NetWorth} | {ending.Name} | {retiredOn} | {st.ConsignDone}・{st.ConsignLate} | {money st.ConsignFees} | {money st.InfoSpent} | {st.RailOnlyDays} | {waited} | {f0 st.Miles} mi | {f0 (st.HauledLb / 2000.0)} トン | {st.Visited.Count} |"
+    line ""
+    line "1回ずつの結果です。序盤は所持金が薄く、小さな差でその後が大きく分かれるので、仕組みの効き目は early.md（始めの所持金を変えた比べ）と合わせて見てください。"
+    line ""
+    line "## 年末の資産"
+    line ""
+    line ("| 年 | " + (runs |> List.map fst |> String.concat " | ") + " |")
+    line ("|---|" + (runs |> List.map (fun _ -> "---") |> String.concat "|") + "|")
+    let years = (snd runs.Head) |> List.map (fun r -> r.Date.Year) |> List.distinct
+    for y in years do
+        let cols = runs |> List.map (fun (_, rows) -> rows |> List.filter (fun r -> r.Date.Year = y) |> List.last |> fun r -> money r.NetWorth)
+        line ($"| {y} | " + String.concat " | " cols + " |")
+    line ""
+    line "## 年ごとの運送の報酬と情報の代金（霧・全部あり）"
+    line ""
+    line "| 年 | 運送の報酬 | 引き受けた回数 | 情報の代金 | 鉄道だけで動いた日 |"
+    line "|---|---|---|---|---|"
+    let main = snd runs.Head
+    for y in years do
+        let rs = main |> List.filter (fun r -> r.Date.Year = y)
+        let taken = rs |> List.sumBy (fun r -> r.Actions |> List.filter (fun a -> a.StartsWith "運送を引き受ける") |> List.length)
+        let railDays = rs |> List.filter (fun r -> r.RigStored && r.Where.Contains "→") |> List.length
+        line $"| {y} | {money (rs |> List.sumBy _.ConsignFee)} | {taken} | {money (rs |> List.sumBy _.InfoSpent)} | {railDays} |"
+    sb.ToString()
+
 let playCsv (w: World) (rows: Sim.Row list) =
     let sb = StringBuilder()
     let q (s: string) = "\"" + s.Replace("\"", "\"\"") + "\""
@@ -299,7 +393,30 @@ let playCsv (w: World) (rows: Sim.Row list) =
 
 [<EntryPoint>]
 let main argv =
-    if argv.Length > 0 && argv[0] = "play" then
+    if argv.Length > 0 && argv[0] = "early" then
+        // dotnet run --project src/Frontier.Report -- early [データ] [出力]
+        let dataDir = if argv.Length > 1 then argv[1] else "data"
+        let outDir = if argv.Length > 2 then argv[2] else "reports"
+        let w = Data.load dataDir
+        let start = DateOnly(1865, 7, 1)
+        let days = DateOnly(1868, 1, 1).DayNumber - start.DayNumber
+        let moneys = [ 200.0 .. 20.0 .. 400.0 ]
+        let sw = Diagnostics.Stopwatch.StartNew()
+        let results =
+            featureConfigs
+            |> List.map (fun (n, k, f) ->
+                n,
+                moneys
+                |> List.toArray
+                |> Array.Parallel.map (fun m ->
+                    let last = List.last (Sim.run w k f start "omaha" m days)
+                    m, last.NetWorth, last.Retired.IsSome)
+                |> List.ofArray)
+        Directory.CreateDirectory outDir |> ignore
+        File.WriteAllText(Path.Combine(outDir, "early.md"), earlyReport w start moneys results)
+        eprintfn "%d ms" sw.ElapsedMilliseconds
+        0
+    elif argv.Length > 0 && argv[0] = "play" then
         // dotnet run --project src/Frontier.Report -- play [ターン数] [データ] [出力]
         let days = if argv.Length > 1 then int argv[1] else 2375
         let dataDir = if argv.Length > 2 then argv[2] else "data"
@@ -307,16 +424,31 @@ let main argv =
         let start = DateOnly(1865, 7, 1)
         let w = Data.load dataDir
         let sw = Diagnostics.Stopwatch.StartNew()
-        let rows = Sim.run w Sim.Fog start "omaha" 300.0 days
-        let god = Sim.run w Sim.Omniscient start "omaha" 300.0 days
-        // 比べ：前の回復の式（目標との差に比例して戻る直線の式）の世界
-        let linear = { w with Goods = w.Goods |> List.map (fun g -> { g with RecoverySlowShare = Some 1.0 }) }
-        let lin = Sim.run linear Sim.Fog start "omaha" 300.0 days
+        // 調べるとき：START_MONEY で始めの所持金を変える（既定 $300）
+        let startMoney = match Environment.GetEnvironmentVariable "START_MONEY" with null | "" -> 300.0 | v -> float v
+        let go k f = Sim.run w k f start "omaha" startMoney days
+        // 比べる回し方：全部あり・全部なし・1つずつ足した物（霧）と、神の目線（全部あり）
+        let configs = featureConfigs
+        let runs =
+            configs
+            |> List.mapi (fun i (n, k, f) ->
+                // 調べるとき：ONLY=2 なら3番目の回し方だけ回す（ほかは空）
+                match Environment.GetEnvironmentVariable "ONLY" with
+                | null | "" -> n, go k f
+                | only when only = string i -> n, go k f
+                | _ -> n, [])
+        // 調べるとき：DUMP_DIR を置くと、全ての回し方の1日ごとの記録を run<番号>.csv で書き出す
+        match Environment.GetEnvironmentVariable "DUMP_DIR" with
+        | null | "" -> ()
+        | dir -> runs |> List.iteri (fun i (_, r) -> if not r.IsEmpty then File.WriteAllText(Path.Combine(dir, $"run{i}.csv"), playCsv w r))
+        let rows = snd runs[0]
+        let god = snd (List.last runs)
         Directory.CreateDirectory outDir |> ignore
         File.WriteAllText(Path.Combine(outDir, "playthrough.md"), playReport w Sim.Fog start rows 120)
         File.WriteAllText(Path.Combine(outDir, "playthrough.csv"), playCsv w rows)
         File.WriteAllText(Path.Combine(outDir, "playthrough-omniscient.md"), playReport w Sim.Omniscient start god 0)
-        File.WriteAllText(Path.Combine(outDir, "fog.md"), compareReport w [ "神の目線", god; "戦場の霧", rows; "霧・前の回復の式", lin ])
+        File.WriteAllText(Path.Combine(outDir, "fog.md"), compareReport w [ "神の目線", god; "戦場の霧", rows; "霧・仕組みなし", snd runs[1] ])
+        File.WriteAllText(Path.Combine(outDir, "features.md"), featuresReport w runs)
         eprintfn "%d ターン・%d ms" rows.Length sw.ElapsedMilliseconds
         0
     else

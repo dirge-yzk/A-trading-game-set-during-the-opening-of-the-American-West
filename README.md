@@ -21,6 +21,13 @@ dotnet run --project src/Frontier.Report
 `reports/checks.md`（起こりうる全ての世界の形の検査）と `reports/history.md`（史実の順路の各時点の値段・鉄道の見込み・儲かる旅・納品契約）を出します。違反があれば終了コード 1 で止まります。
 
 ```bash
+dotnet run --project src/Frontier.Report -c Release -- play
+```
+
+行商人の自動操作で 1865〜1871 年を通しで回し、`reports/playthrough.md`・`fog.md`（噂の遅れの有り無し）・`features.md`（運送・情報・預ける・引退の入り切り）を出します（数分）。
+`-- early` は始めの所持金を変えて序盤を回し、`reports/early.md` を出します。シミュレーションは調整のためで、正しさの保証は上の検査が受け持ちます。
+
+```bash
 dotnet test
 ```
 

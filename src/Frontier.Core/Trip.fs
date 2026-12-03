@@ -3,7 +3,7 @@
 /// 1回の旅の利益 = 売上 − 仕入れ − 鉄道の運賃 − 固定費
 ///   売上・仕入れ：自分の売買で値段が動く分を積分で入れる（1単位ずつ値段が動く分を足し合わせる。売るほど値が下がり、買うほど値が上がる）。
 ///                 1種類を大量に買い付け・卸すほど1単位あたりが不利になる
-///   固定費：食料とラバの飼料（出発地の値段）＋放牧・干し草の餌代＋摩耗の修理費＋鉄道に編成（荷馬車と家畜）を乗せる運賃
+///   固定費：食料とラバの飼料（出発地の値段）＋放牧・干し草の餌代＋摩耗の修理費＋鉄道に編成（荷馬車と家畜）を乗せる運賃＋人の運賃（編成を預けたとき）
 ///   積める量：編成の積める重さ − 食料と飼料の重さ − 一番長い乾いた区間を越える水の重さ
 /// 野盗・武器と弾薬・隊商は後回し（docs/design.md の「保留」）。
 module Frontier.Core.Trip
@@ -38,11 +38,21 @@ type Plan =
       Profit: float }
     member p.PerDay = if p.Days > 0.0 then p.Profit / p.Days else 0.0
 
-/// trailOnly：鉄道が開いた区間でも、荷馬車で陸路（線路沿いの道）を行く
-let private legsFrom (w: World) (st: State) (wagon: Rig) (trailOnly: bool) =
+/// 道の選び方：AnyMode は開いていれば鉄道、TrailOnly は鉄道が開いた区間でも荷馬車で陸路（線路沿いの道）を行く、
+/// RailOnly は鉄道だけ（荷馬車を預けて人と積荷だけで動くとき）
+type PathMode =
+    | AnyMode
+    | TrailOnly
+    | RailOnly
+
+let private legsFrom (w: World) (st: State) (wagon: Rig) (pm: PathMode) =
     [ for r in w.Routes do
           if st.Towns.Contains r.A && st.Towns.Contains r.B then
-              let active = if trailOnly then r.Trail |> Option.map (fun l -> "trail", l) else Market.activeLeg st r
+              let active =
+                  match pm with
+                  | TrailOnly -> r.Trail |> Option.map (fun l -> "trail", l)
+                  | AnyMode -> Market.activeLeg st r
+                  | RailOnly -> Market.activeLeg st r |> Option.filter (fun (m, _) -> m = "rail")
               match active with
               | Some(mode, leg) ->
                   let speed =
@@ -58,9 +68,9 @@ let private legsFrom (w: World) (st: State) (wagon: Rig) (trailOnly: bool) =
                   yield mk r.B r.A
               | None -> () ]
 
-/// 出発地から各町への最短（日数）の道（ダイクストラ法）。trailOnly なら陸路だけを通る。
-let shortestPathsBy (trailOnly: bool) (w: World) (st: State) (wagon: Rig) (origin: string) : Map<string, Path> =
-    let legs = legsFrom w st wagon trailOnly |> List.groupBy _.From |> Map.ofList
+/// 出発地から各町への最短（日数）の道（ダイクストラ法）。pm で通る道の種類を選ぶ。
+let shortestPathsBy (pm: PathMode) (w: World) (st: State) (wagon: Rig) (origin: string) : Map<string, Path> =
+    let legs = legsFrom w st wagon pm |> List.groupBy _.From |> Map.ofList
     let rec go (frontier: Set<float * string>) (best: Map<string, Path>) =
         if frontier.IsEmpty then best
         else
@@ -82,7 +92,7 @@ let shortestPathsBy (trailOnly: bool) (w: World) (st: State) (wagon: Rig) (origi
     go (Set.singleton (0.0, origin)) (Map.ofList [ origin, { Legs = []; Days = 0.0 } ])
 
 /// 出発地から各町への最短（日数）の道。鉄道が開いた区間は鉄道。
-let shortestPaths (w: World) (st: State) (wagon: Rig) (origin: string) : Map<string, Path> = shortestPathsBy false w st wagon origin
+let shortestPaths (w: World) (st: State) (wagon: Rig) (origin: string) : Map<string, Path> = shortestPathsBy AnyMode w st wagon origin
 
 /// 価格 P·(R/S)^ε の原始関数。
 let private antiderivative (c: Market.Cell) (s: float) =
@@ -138,7 +148,7 @@ let costs (w: World) (wagon: Rig) (priceAt: string -> float) (path: Path) =
         (qty |> List.sumBy (fun (g, q) -> q * priceAt g))
         + path.Days * (float wagon.UpkeepPerDay + float p.PersonalPerDay)
         + (path.Legs |> List.sumBy (fun l -> if l.Mode = "trail" then l.Miles * l.Roughness * float wagon.WearCostPerMile else 0.0))
-        + (path.Legs |> List.sumBy (fun l -> if l.Mode = "rail" then l.Miles else 0.0)) * float w.Modes.Rail.PlayerFreightPerLbMile * float wagon.RailWeightLb
+        + (path.Legs |> List.sumBy (fun l -> if l.Mode = "rail" then l.Miles else 0.0)) * (float w.Modes.Rail.PlayerFreightPerLbMile * float wagon.RailWeightLb + float wagon.RailFarePerMile)
       FoodCost = qty |> List.sumBy (fun (g, q) -> q * priceAt g)
       RailMiles = path.Legs |> List.sumBy (fun l -> if l.Mode = "rail" then l.Miles else 0.0) }
 

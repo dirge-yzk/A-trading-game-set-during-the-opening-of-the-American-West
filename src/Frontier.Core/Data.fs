@@ -100,6 +100,18 @@ let validate (w: World) : string list =
           if not (goods.Contains ct.Good) then yield $"契約 {ct.Id} の財 {ct.Good} が無い"
           for r in ct.Requires do
               if not (events.Contains r) then yield $"契約 {ct.Id} の前提 {r} が無い"
+      let sv = w.Services
+      let f = sv.Freight
+      if f.FeeShare < 0.0 || f.OfferShare < 0.0 || f.OfferWindowDays < 1 || f.AdvanceShare < 0.0 || f.AdvanceShare > 1.0
+         || f.DeadlineSlack < 1.0 || f.DeadlineExtraDays < 0 || f.LatePenaltyShare < 0.0 then yield "運送契約の値が不正"
+      for t in sv.News.NewspaperTowns @ sv.News.TelegraphTowns do
+          if not (towns.Contains t) then yield $"新聞・電信の町 {t} が無い"
+      if sv.News.NewspaperPrice < 0.0<usd> || sv.News.TelegraphPerTown < 0.0<usd> then yield "情報の値段が負"
+      if sv.RailTravel.CarloadLb <= 0.0<lb> || sv.RailTravel.PassengerFarePerMile < 0.0<usd/mi> || sv.RailTravel.LiveryPerHeadPerDay < 0.0<usd/day> then
+          yield "鉄道の旅の値が不正"
+      if sv.Endings.IsEmpty then yield "引退の結末が無い"
+      elif sv.Endings.Head.MinWorth > 0.0<usd> then yield "一番下の結末は資産 0 から"
+      if sv.Endings |> List.pairwise |> List.exists (fun (a, b) -> a.MinWorth >= b.MinWorth) then yield "引退の結末が資産の少ない順でない"
       if w.Player.Ration.IsEmpty then yield "旅の食料が無い"
       for KeyValue(g, q) in w.Player.Ration do
           if not (goods.Contains g) then yield $"旅の食料の財 {g} が無い"
@@ -146,7 +158,8 @@ let load (dir: string) : World =
           Chains = read dir "chains.json"
           Buffalo = read dir "buffalo.json"
           Player = read dir "player.json"
-          Contracts = read dir "contracts.json" }
+          Contracts = read dir "contracts.json"
+          Services = read dir "services.json" }
     match validate w with
     | [] -> w
     | errs -> failwithf "データの参照の誤り：\n  %s" (String.concat "\n  " errs)

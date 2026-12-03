@@ -30,7 +30,8 @@ let stats (w: World) (name: string) (parts: Map<string, int>) : Rig =
         |> Map.ofList
       WaterLbPerDay = (float w.Player.WaterLbPerDay + (animals |> List.sumBy (fun (d, n) -> float d.WaterLbPerDay * n))) * 1.0<lb/day>
       WearCostPerMile = (wagons |> List.sumBy (fun (v, n) -> float v.WearCostPerMile * n)) * 1.0<usd/mi>
-      RailWeightLb = (items |> List.sumBy (fun (g, n) -> float g.WeightLb * n)) * 1.0<lb> }
+      RailWeightLb = (items |> List.sumBy (fun (g, n) -> float g.WeightLb * n)) * 1.0<lb>
+      RailFarePerMile = 0.0<usd/mi> }
 
 let ofOutfit (w: World) (o: Outfit) = stats w o.Name o.Parts
 

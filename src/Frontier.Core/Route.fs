@@ -12,9 +12,24 @@
 /// 割り当て（欲張り）：「i で買って j で売る」「積んでいる物を j で売る」を一山（積める重さの 1/40）ずつ、
 /// 一番得が大きい物から足していく。得が無くなるか、積めなくなるか、お金が尽きたら止める。
 /// 一山ごとの得は、その町でのそれまでの売り買いの量を踏まえた差分で出す（同じ町で同じ財を多く扱うほど得が減る）。
+///
+/// 運送契約：今いる町（寄る所 0）で出ている依頼を、行き先が寄る所 j で期限までに着けるなら、一山ずつ引き受けられる。
+///   得は報酬（値段は動かない）− 鉄道の区間の運賃。前金は寄る所 0 で、残りは j で入る（所持金の勘定に入れる）。
 module Frontier.Core.Route
 
 open Frontier.Core.Model
+
+/// 運送の依頼（1単位あたりの報酬・期限は引き受けた日からの日数）
+type Offer =
+    { Id: string
+      To: string
+      Good: string
+      Qty: float
+      LbPerUnit: float
+      FeePerUnit: float
+      DeadlineDays: int
+      /// 前金の割合
+      Advance: float }
 
 type RoutePlan =
     { /// 寄る所（0 は今いる町）
@@ -37,13 +52,17 @@ type RoutePlan =
       Revenue: float
       /// 仕入れの代金（食料を含む）
       Cost: float
-      /// 売上 − 仕入れ − 旅費 − 運賃（積んでいた物の仕入れ値は数えない）
+      /// 依頼の Id → 引き受ける量
+      Consigns: Map<string, float>
+      /// 運送の報酬の合計（前金を含む）
+      ConsignFee: float
+      /// 売上 ＋ 運送の報酬 − 仕入れ − 旅費 − 運賃（積んでいた物の仕入れ値は数えない）
       Profit: float
       /// 所持金で払えるか（出発のたびに 0 を下回らないか）
       Feasible: bool }
 
 /// 道筋の計画を立てる。lookup は値段の見積もり（知らない町・扱わない財は None）。aboard は今積んでいる量。
-let plan (w: World) (lookup: Trip.CellLookup) (money: float) (rig: Rig) (aboard: Map<string, float>) (stops: string list) (paths: Trip.Path list) : RoutePlan =
+let plan (w: World) (lookup: Trip.CellLookup) (money: float) (rig: Rig) (aboard: Map<string, float>) (offers: Offer list) (stops: string list) (paths: Trip.Path list) : RoutePlan =
     let n = paths.Length
     let stopsA = Array.ofList stops
     let goods = w.Goods |> List.filter _.IsCargo |> Array.ofList
@@ -92,12 +111,19 @@ let plan (w: World) (lookup: Trip.CellLookup) (money: float) (rig: Rig) (aboard:
                 cost[i] <- cost[i] + costAt gi i (buyT[gi, i] + rest) - costAt gi i buyT[gi, i]
                 buyT[gi, i] <- buyT[gi, i] + rest
                 for m in i .. k do load[m] <- load[m] + rest * wt[gi]
+    // 運送の依頼：行き先の寄る所（期限までに着ける所だけ）
+    let offersA = Array.ofList offers
+    let arrive = Array.init (n + 1) (fun j -> Array.sub legDays 0 j |> Array.sum)
+    let offerStop =
+        offersA |> Array.map (fun o -> [ 1 .. n ] |> List.tryFind (fun j -> stopsA[j] = o.To && arrive[j] <= o.DeadlineDays))
+    let taken = Array.zeroCreate<float> offersA.Length
+    let feeRev = Array.zeroCreate<float> (n + 1)
     // 出発のたびの所持金（寄る所 k で売り買いし、区間 k の旅費と運賃を払った後）が 0 以上か
     let cashOk (dRev: int -> float) (dCost: int -> float) (dLoad: int -> float) =
         let mutable cash = money
         let mutable ok = true
         for k in 0 .. n - 1 do
-            cash <- cash + rev[k] + dRev k - cost[k] - dCost k - fixedOf k - (load[k] + dLoad k) * railM[k] * rate
+            cash <- cash + rev[k] + feeRev[k] + dRev k - cost[k] - dCost k - fixedOf k - (load[k] + dLoad k) * railM[k] * rate
             if cash < 0.0 then ok <- false
         ok
     let lotLb = max 50.0 (float rig.CapacityLb / 40.0)
@@ -144,18 +170,44 @@ let plan (w: World) (lookup: Trip.CellLookup) (money: float) (rig: Rig) (aboard:
                                     d <- d / 2.0
                                     tries <- tries + 1
                 | _ -> ()
-        match best with
-        | (_, gi, i, j, d) when gi >= 0 ->
-            rev[j] <- rev[j] + revAt gi j (sellT[gi, j] + d) - revAt gi j sellT[gi, j]
-            sellT[gi, j] <- sellT[gi, j] + d
-            if i < 0 then
-                aboardLeft[gi] <- aboardLeft[gi] - d
-                for k in j .. n - 1 do load[k] <- load[k] - d * wt[gi]
-            else
-                cost[i] <- cost[i] + costAt gi i (buyT[gi, i] + d) - costAt gi i buyT[gi, i]
-                buyT[gi, i] <- buyT[gi, i] + d
-                for k in i .. j - 1 do load[k] <- load[k] + d * wt[gi]
-        | _ -> go <- false
+        // 運送の依頼を一山引き受ける
+        let mutable bestOffer = (-1, -1, 0.0, 0.0)
+        for oi in 0 .. offersA.Length - 1 do
+            match offerStop[oi] with
+            | Some j when offersA[oi].Qty - taken[oi] > 1e-9 ->
+                let o = offersA[oi]
+                let room = [ for k in 0 .. j - 1 -> cap[k] - load[k] ] |> List.min
+                let d = min (o.Qty - taken[oi]) (min (lotLb / o.LbPerUnit) (room / o.LbPerUnit))
+                if d > 1e-6 then
+                    let fee = d * o.FeePerUnit
+                    let fr = d * o.LbPerUnit * rate * (Array.sub railM 0 j |> Array.sum)
+                    let gain = fee - fr
+                    let (g0, _, _, _, _) = best
+                    let (_, _, _, bg) = bestOffer
+                    if gain > g0 && gain > bg
+                       && cashOk (fun k -> (if k = 0 then fee * o.Advance else 0.0) + (if k = j then fee * (1.0 - o.Advance) else 0.0)) (fun _ -> 0.0) (fun k -> if k < j then d * o.LbPerUnit else 0.0) then
+                        bestOffer <- (oi, j, d, gain)
+            | _ -> ()
+        match bestOffer, best with
+        | (oi, j, d, bg), (g0, _, _, _, _) when oi >= 0 && bg > g0 ->
+            let o = offersA[oi]
+            taken[oi] <- taken[oi] + d
+            feeRev[0] <- feeRev[0] + d * o.FeePerUnit * o.Advance
+            feeRev[j] <- feeRev[j] + d * o.FeePerUnit * (1.0 - o.Advance)
+            for k in 0 .. j - 1 do load[k] <- load[k] + d * o.LbPerUnit
+        | _ ->
+            match best with
+            | (_, gi, i, j, d) when gi >= 0 ->
+                rev[j] <- rev[j] + revAt gi j (sellT[gi, j] + d) - revAt gi j sellT[gi, j]
+                sellT[gi, j] <- sellT[gi, j] + d
+                if i < 0 then
+                    aboardLeft[gi] <- aboardLeft[gi] - d
+                    for k in j .. n - 1 do load[k] <- load[k] - d * wt[gi]
+                else
+                    cost[i] <- cost[i] + costAt gi i (buyT[gi, i] + d) - costAt gi i buyT[gi, i]
+                    buyT[gi, i] <- buyT[gi, i] + d
+                    for k in i .. j - 1 do load[k] <- load[k] + d * wt[gi]
+            | _ -> go <- false
     let toMap (a: float[,]) =
         [ for gi in 0 .. G - 1 do
               for k in 0 .. n do
@@ -170,10 +222,13 @@ let plan (w: World) (lookup: Trip.CellLookup) (money: float) (rig: Rig) (aboard:
               for k in 0 .. n do
                   if buyT[gi, k] > 1e-9 then yield (goods[gi].Id, k), costAt gi k buyT[gi, k] ]
         |> Map.ofList
+    let fees = Array.sum feeRev
     { Stops = stops; Paths = paths; LegDays = List.ofArray legDays; Buys = toMap buyT; Sells = toMap sellT; BuyEst = buyEst
       Days = legDays |> Array.sumBy float
       Fixed = fixedAll; Freight = freight; Revenue = revenue; Cost = costs
-      Profit = revenue - costs - fixedAll - freight
+      Consigns = [ for oi in 0 .. offersA.Length - 1 do if taken[oi] > 1e-9 then yield offersA[oi].Id, taken[oi] ] |> Map.ofList
+      ConsignFee = fees
+      Profit = revenue + fees - costs - fixedAll - freight
       Feasible = cashOk (fun _ -> 0.0) (fun _ -> 0.0) (fun _ -> 0.0) && Array.forall2 (fun l c -> l <= c + 1e-6) load cap }
 
 /// 今いる町から、寄る所を最大 maxStops か所まで並べた道筋を全て作る。

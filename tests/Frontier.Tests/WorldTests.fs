@@ -198,7 +198,7 @@ let ``道筋の計画：食料が足り、どの区間も積める重さを超�
         let lookup = Analysis.cell r
         let shortest t = Trip.shortestPaths w r.State rig t
         for stops, paths in Route.routes shortest (fun _ -> true) "omaha" 3 3 do
-            let pl = Route.plan w lookup 1000.0 rig Map.empty stops paths
+            let pl = Route.plan w lookup 1000.0 rig Map.empty [] stops paths
             let n = if pl.Feasible then paths.Length else 0
             let weight g = float (w.Goods |> List.find (fun x -> x.Id = g)).WeightLb
             let perDay = Trip.provisionsPerDay w rig

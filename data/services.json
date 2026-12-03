@@ -1,0 +1,54 @@
+// 行商人だけが使う仕組み（世界の状態は読むだけで、書き戻さない）。値は特に断りが無ければ仮。
+{
+ // 運送契約：荷主から預かった荷を運ぶ。荷は荷主の物で、町の市場には出ない（在庫も値段も動かない）。
+ // 依頼は「その日の見えない商人の陸路の流れ」から出る（荷主が運ばせたい荷がある所にだけ依頼がある）。荷主はひと月分の荷をまとめて出し、半分は常連の運送屋が運ぶ。
+ //   量     = その日の流量 × offerWindowDays × offerShare（残りは常連の運送屋が運ぶ）
+ //   報酬   = 見えない商人の輸送費（陸路 $2/100lb/100mi）× feeShare（1単位あたり）
+ //   前金   = 報酬 × advanceShare を引き受けたときに受け取る。残りは届けたとき
+ //   期限   = ceil(道の長さ / 一番遅い家畜の速さ × deadlineSlack) + deadlineExtraDays 日
+ //   遅れたら残りの報酬は出ず、前金を返し、荷の基準価格 × latePenaltyShare を弁償する
+ // 同じ（町, 行き先, 財）の依頼は、引き受けてから offerWindowDays 日は出ない。
+ "freight": {
+  "feeShare": 1.0,
+  "offerShare": 0.5,
+  "offerWindowDays": 30,
+  "advanceShare": 0.5,
+  "deadlineSlack": 1.5,
+  "deadlineExtraDays": 3,
+  "latePenaltyShare": 0.5
+ },
+ // 情報を買う（戦場の霧のとき）。
+ // 新聞：その町で買うと、全ての町の値段が「道のり / 噂の速さ」日前の物として入る（隣の町だけでなく）。鉄道の工事の報も載る。
+ //   新聞のある町は、当時の新聞が確かめられる町だけ（Omaha Herald・Rocky Mountain News・Miners' Register・Deseret News・
+ //   Cheyenne Leader（1867〜）・Laramie Daily Sentinel（1869〜）。創刊年は中）。町ができていなければ買えない。値段は仮。
+ // 電信：電信局のある町どうしで、相手の町の前日の値段を問い合わせる（1町あたりの料金）。料金は仮。
+ //   電信局：太平洋電信（1861 完成。オマハ〜カーニー砦〜ジュールスバーグ〜ララミー砦〜ブリッジャー砦〜ソルトレイク・高）、
+ //   デンバー（1863 にジュールスバーグから支線・中）、オグデン（デザレト電信 1866〜67・中）。
+ //   鉄道が通った町には鉄道の電信がある（railTownsHaveTelegraph）。
+ "news": {
+  "newspaperPrice": 0.10,
+  "newspaperTowns": [ "omaha", "denver", "central_city", "salt_lake", "cheyenne", "laramie" ],
+  "telegraphPerTown": 2.0,
+  "telegraphTowns": [ "omaha", "fort_kearny", "julesburg", "fort_laramie", "fort_bridger", "salt_lake", "denver", "ogden" ],
+  "railTownsHaveTelegraph": true
+ },
+ // 荷馬車を町に預けて、人と積荷だけ鉄道で動く。
+ //   運賃：人は1マイル passengerFarePerMile（UP の 1869 年の一等 約 $100/1,775mi ≒ 6¢、移民の三等 約 2¢・中。間を取った仮）、
+ //         積荷は鉄道の運賃（modes.json）。編成ごと乗るときは家畜の世話をする人として運賃は取らない（当時の牛追いの無料パス）
+ //   積める重さ：貨車1両 carloadLb（1860 年代の有蓋車 約 10 トン・中）
+ //   預け賃：家畜の餌（放牧の分＋飼料をその町の値段で）＋ 1頭・1台あたり liveryPerHeadPerDay（仮）
+ "railTravel": {
+  "passengerFarePerMile": 0.05,
+  "carloadLb": 20000,
+  "liveryPerHeadPerDay": 0.1
+ },
+ // 引退：いつでも行商をやめられる。資産（所持金＋積荷と編成をその町で売った額）で、その後の暮らしが決まる。金額は全て仮。
+ "endings": [
+  { "minWorth": 0, "name": "東部へ帰る", "text": "行商の道具を売り払い、汽車で東部へ帰る。" },
+  { "minWorth": 1000, "name": "農場を開く", "text": "自営農地法の土地に、道具と家畜をそろえて農場を開く。" },
+  { "minWorth": 3000, "name": "雑貨店を開く", "text": "鉄道の駅のそばに雑貨店を開く。" },
+  { "minWorth": 8000, "name": "牧場を買う", "text": "牛の群れと水場のある土地を買い、牧場主になる。" },
+  { "minWorth": 20000, "name": "運送会社を興す", "text": "貨物馬車の隊を持ち、駅から鉱山町へ荷を運ぶ会社を興す。" },
+  { "minWorth": 50000, "name": "悠々自適", "text": "デンバーに屋敷を建て、投資で暮らす。" }
+ ]
+}

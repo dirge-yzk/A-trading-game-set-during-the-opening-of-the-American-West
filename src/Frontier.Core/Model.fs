@@ -202,7 +202,9 @@ type Rig =
       /// 荷馬車の摩耗の和
       WearCostPerMile: float<usd / mi>
       /// 鉄道に乗せるときの編成の重さ（荷馬車と家畜）
-      RailWeightLb: float<lb> }
+      RailWeightLb: float<lb>
+      /// 鉄道に乗るときの人の運賃（編成ごと乗るときは 0：家畜の世話をする人として乗る）
+      RailFarePerMile: float<usd / mi> }
 
 type Contract =
     { Id: string
@@ -239,6 +241,42 @@ type Player =
       Outfits: Outfit list
       News: NewsSpec }
 
+/// 運送契約（荷主から預かった荷を運ぶ。荷は町の市場に出ない）。data/services.json の注を参照。
+type FreightSpec =
+    { FeeShare: float
+      OfferShare: float
+      OfferWindowDays: int
+      AdvanceShare: float
+      DeadlineSlack: float
+      DeadlineExtraDays: int
+      LatePenaltyShare: float }
+
+/// 買える情報：新聞（全ての町の値段を道のりの分だけ古く）と電信（電信局どうしで前日の値段）。
+type NewsServices =
+    { NewspaperPrice: float<usd>
+      NewspaperTowns: string list
+      TelegraphPerTown: float<usd>
+      TelegraphTowns: string list
+      RailTownsHaveTelegraph: bool }
+
+/// 荷馬車を預けて、人と積荷だけ鉄道で動く。
+type RailTravel =
+    { PassengerFarePerMile: float<usd / mi>
+      CarloadLb: float<lb>
+      LiveryPerHeadPerDay: float<usd / day> }
+
+type Ending =
+    { MinWorth: float<usd>
+      Name: string
+      Text: string }
+
+type Services =
+    { Freight: FreightSpec
+      News: NewsServices
+      RailTravel: RailTravel
+      /// 資産の少ない順
+      Endings: Ending list }
+
 type World =
     { Goods: Good list
       Towns: Town list
@@ -248,4 +286,5 @@ type World =
       Chains: Chain list
       Buffalo: BuffaloRegion list
       Player: Player
-      Contracts: Contract list }
+      Contracts: Contract list
+      Services: Services }
