@@ -1,8 +1,8 @@
 /// 行商人の旅の損得。全て式で出す（シミュレーションしない）。
 ///
 /// 1回の旅の利益 = 売上 − 仕入れ − 鉄道の運賃 − 固定費
-///   売上・仕入れ：まとめて売り買いした後の値段で、全部の量を清算する（売った後の安い値で全部を売り、買った後の高い値で全部を買う）。
-///                 1種類を大量に買い付け・卸すほど損が大きい
+///   売上・仕入れ：「今の値段」と「売り買いした後の値段」の平均で、全部の量を清算する。
+///                 1種類を大量に買い付け・卸すほど1単位あたりが不利になる
 ///   固定費：食料とラバの飼料（出発地の値段）＋放牧・干し草の餌代＋摩耗の修理費＋鉄道に編成（荷馬車と家畜）を乗せる運賃
 ///   積める量：編成の積める重さ − 食料と飼料の重さ − 一番長い乾いた区間を越える水の重さ
 /// 野盗・武器と弾薬・隊商は後回し（docs/design.md の「保留」）。
@@ -79,39 +79,52 @@ let shortestPaths (w: World) (st: State) (wagon: Rig) (origin: string) : Map<str
                 go frontier best
     go (Set.singleton (0.0, origin)) (Map.ofList [ origin, { Legs = []; Days = 0.0 } ])
 
-/// 在庫 s の町で q 単位買う代金：買った後の値段 × q。
-let buyCost (c: Market.Cell) (s: float) (q: float) = if q <= 0.0 then 0.0 else q * Market.priceAt c (s - q)
-/// 在庫 s の町で q 単位売る売上：売った後の値段 × q。
-/// 弾力 ε > 1 の財では、在庫の 1/(ε−1) 倍より多く売ると売上そのものが減る。
-let sellRevenue (c: Market.Cell) (s: float) (q: float) = if q <= 0.0 then 0.0 else q * Market.priceAt c (s + q)
+/// 在庫 s の町で q 単位買う代金：（今の値段 ＋ 買った後の値段）/ 2 × q。
+let buyCost (c: Market.Cell) (s: float) (q: float) =
+    if q <= 0.0 then 0.0 else q * (Market.priceAt c s + Market.priceAt c (s - q)) / 2.0
+/// 在庫 s の町で q 単位売る売上：（今の値段 ＋ 売った後の値段）/ 2 × q。
+/// 1単位あたりは今の値段の半分より下がらないので、売上は売る量とともに増え続ける。
+let sellRevenue (c: Market.Cell) (s: float) (q: float) =
+    if q <= 0.0 then 0.0 else q * (Market.priceAt c s + Market.priceAt c (s + q)) / 2.0
 
-/// 山が1つの関数の最大を黄金分割で探す。
-/// 利益 = 売上 − 仕入れ − 運賃 − 固定費 は、仕入れが凸、売上が q ≤ 4s/(ε−1) で凹・q ≥ s/(ε−1) で減るので、山は1つ。
+/// 関数の最大を探す：40 等分で一番良い所を見つけ、その前後を黄金分割で詰める。
+/// （売上は売る量が多いと凸になるので、山が1つとは限らない）
 let private maximize (f: float -> float) (lo: float) (hi: float) =
     if hi <= lo then lo
     else
+        let n = 40
+        let xs = [ for i in 0 .. n -> lo + (hi - lo) * float i / float n ]
+        let i = xs |> List.indexed |> List.maxBy (snd >> f) |> fst
+        let a = xs[max 0 (i - 1)]
+        let b = xs[min n (i + 1)]
         let phi = (sqrt 5.0 - 1.0) / 2.0
-        let rec go a b n =
-            if n = 0 || b - a < 1e-6 * (1.0 + b) then (a + b) / 2.0
+        let rec go a b k =
+            if k = 0 || b - a < 1e-6 * (1.0 + b) then (a + b) / 2.0
             else
                 let x1 = b - phi * (b - a)
                 let x2 = a + phi * (b - a)
-                if f x1 < f x2 then go x1 b (n - 1) else go a x2 (n - 1)
-        [ lo; go lo hi 200; hi ] |> List.maxBy f
+                if f x1 < f x2 then go x1 b (k - 1) else go a x2 (k - 1)
+        [ xs[i]; go a b 200 ] |> List.maxBy f
 
 type Costs =
     { /// 人の食料と家畜の飼料の重さ（旅の日数分を積む）
       FoodLb: float
       WaterLb: float
+      /// 旅費の全て（食料と飼料の代金を含む）
       Fixed: float
+      /// そのうち食料と飼料の代金（出発地の値段）
+      FoodCost: float
       RailMiles: float }
+
+/// 旅の1日に食べる物：人の食料と、ラバの飼料（財 → 1日の量）。
+let provisionsPerDay (w: World) (wagon: Rig) =
+    (w.Player.Ration |> Map.toList |> List.map (fun (g, q) -> g, float q)) @ (wagon.GrainPerDay |> Map.toList)
 
 /// priceAt：出発地での財の値段（食料と飼料を買う）。
 let costs (w: World) (wagon: Rig) (priceAt: string -> float) (path: Path) =
     let p = w.Player
     let goodOf id = w.Goods |> List.find (fun g -> g.Id = id)
-    let supplies = (p.Ration |> Map.toList |> List.map (fun (g, q) -> g, float q)) @ (wagon.GrainPerDay |> Map.toList)
-    let qty = supplies |> List.map (fun (g, perDay) -> g, path.Days * perDay)
+    let qty = provisionsPerDay w wagon |> List.map (fun (g, perDay) -> g, path.Days * perDay)
     { FoodLb = qty |> List.sumBy (fun (g, q) -> q * float (goodOf g).WeightLb)
       // 水は水場で補給できるので、一番長い乾いた区間を越える分だけ積む
       WaterLb = (path.Legs |> List.fold (fun m l -> max m l.DryDays) 0.0) * float wagon.WaterLbPerDay
@@ -120,6 +133,7 @@ let costs (w: World) (wagon: Rig) (priceAt: string -> float) (path: Path) =
         + path.Days * (float wagon.UpkeepPerDay + float p.PersonalPerDay)
         + (path.Legs |> List.sumBy (fun l -> if l.Mode = "trail" then l.Miles * l.Roughness * float wagon.WearCostPerMile else 0.0))
         + (path.Legs |> List.sumBy (fun l -> if l.Mode = "rail" then l.Miles else 0.0)) * float w.Modes.Rail.PlayerFreightPerLbMile * float wagon.RailWeightLb
+      FoodCost = qty |> List.sumBy (fun (g, q) -> q * priceAt g)
       RailMiles = path.Legs |> List.sumBy (fun l -> if l.Mode = "rail" then l.Miles else 0.0) }
 
 /// 町と財から（その市場、今の在庫）を引く関数。平衡の在庫でも、その日の在庫でもよい。

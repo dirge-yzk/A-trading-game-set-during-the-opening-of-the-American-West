@@ -20,6 +20,7 @@
     <Compile Include="Character.fs" />
     <Compile Include="Railroad.fs" />
     <Compile Include="Trip.fs" />
+    <Compile Include="Route.fs" />
     <Compile Include="Sim.fs" />
   </ItemGroup>
 

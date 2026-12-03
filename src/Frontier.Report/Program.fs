@@ -211,7 +211,7 @@ let playReport (w: World) (knowledge: Sim.Knowledge) (start: DateOnly) (rows: Si
         line "- 行商人の知っていること：**神の目線**。全ての町のその日の値段と平衡の値段を知っている"
     line ""
     line $"- 行商人：オマハから、所持金 $300・{w.Player.Outfits.Head.Name}で始める"
-    line "- 行商人の方針（欲張り）：知っている値段で、1日あたりの見込み利益が一番大きい旅を選ぶ。空荷で別の町へ移ってから仕入れる旅も比べる。神の目線のときは、行き先の値段を「その日の値段」と「平衡の値段」の安い方で見積もる"
+    line "- 行商人の方針（欲張り）：知っている値段で、近い町を最大3か所まで順に寄る道筋を比べ、1日あたりの見込み利益が一番大きい物を選ぶ。道筋ごとに、何種類の財をどこで買ってどこで売るかを割り当てる（積み合わせ）。この町での売り買いだけをして次の町へ出て、着いたら選び直す。神の目線のときは、行き先の値段を「その日の値段」と「平衡の値段」の安い方で見積もる"
     line "- 編成の買い替え：次の編成との差（荷馬車と家畜）をその町の市場で売り買いする。正味の代金の2倍の所持金があれば替える"
     line "- 見えない商人の流れ：その日の流量（1刻みの流量 × 刻みの数）。金額の大きい順に3本"
     line "- 全ての日の数字は playthrough.csv"
@@ -249,13 +249,13 @@ let playReport (w: World) (knowledge: Sim.Knowledge) (start: DateOnly) (rows: Si
 let compareReport (w: World) (runs: (string * Sim.Row list) list) =
     let sb = StringBuilder()
     let line (s: string) = sb.AppendLine s |> ignore
-    let sale = Text.RegularExpressions.Regex(@"を売る（平均 \$[0-9.]+・売上 \$[0-9.]+・仕入れとの差 \$(-?[0-9.]+)）")
+    let sale = Text.RegularExpressions.Regex(@"（平均 \$[0-9.]+・仕入れとの差 \$(-?[0-9.]+)）")
     line "# 神の目線と戦場の霧"
     line ""
     line "同じ世界・同じ行商人の方針で、知っていることだけを変えて回した結果です。"
     line ""
-    line ("| 年 | " + (runs |> List.map (fun (n, _) -> $"{n}：売った回数 | {n}：利益 | {n}：損をした回数 | {n}：空荷の移動 | {n}：待った日") |> String.concat " | ") + " |")
-    line ("|---|" + (runs |> List.collect (fun _ -> [ "---"; "---"; "---"; "---"; "---" ]) |> String.concat "|") + "|")
+    line ("| 年 | " + (runs |> List.map (fun (n, _) -> $"{n}：売った回数 | {n}：利益 | {n}：損をした回数 | {n}：道筋 | {n}：1回の売りの財の数（平均） | {n}：待った日") |> String.concat " | ") + " |")
+    line ("|---|" + (runs |> List.collect (fun _ -> [ "---"; "---"; "---"; "---"; "---"; "---" ]) |> String.concat "|") + "|")
     let years = runs |> List.collect (fun (_, rows) -> rows |> List.map (fun r -> r.Date.Year)) |> List.distinct |> List.sort
     for y in years do
         let cols =
@@ -264,68 +264,16 @@ let compareReport (w: World) (runs: (string * Sim.Row list) list) =
                 let rs = rows |> List.filter (fun r -> r.Date.Year = y)
                 let diffs = rs |> List.collect (fun r -> r.Actions |> List.collect (fun a -> [ for m in sale.Matches a -> float m.Groups[1].Value ]))
                 let count (k: string) = rs |> List.sumBy (fun r -> r.Actions |> List.filter (fun a -> a.Contains k) |> List.length)
-                [ string diffs.Length; money (List.sum diffs); string (diffs |> List.filter (fun d -> d < 0.0) |> List.length); string (count "空荷で"); string (count "で待つ") ])
+                let sells = rs |> List.collect (fun r -> r.Actions |> List.filter (fun a -> a.StartsWith "売る："))
+                let perSell = if sells.IsEmpty then 0.0 else sells |> List.averageBy (fun a -> float (sale.Matches a).Count)
+                [ string diffs.Length; money (List.sum diffs); string (diffs |> List.filter (fun d -> d < 0.0) |> List.length)
+                  string (count "道筋を決める")
+                  perSell.ToString("0.0", Globalization.CultureInfo.InvariantCulture)
+                  string (count "で待つ") ])
         line ($"| {y} | " + String.concat " | " cols + " |")
     line ""
     line ("| 終わりの所持金 | " + (runs |> List.map (fun (n, rows) -> $"{n}：{money (List.last rows).Money}") |> String.concat " | ") + " |")
     line "|---|---|"
-    sb.ToString()
-
-/// 見えない商人を「流れ」から「エージェント（行商人と同じ欲張りの判断）」に替えた実験の比べ。
-let agentsReport (w: World) (runs: (string * string * Sim.Row list) list) =
-    let sb = StringBuilder()
-    let line (s: string) = sb.AppendLine s |> ignore
-    let staples = w.Goods |> List.filter (fun g -> g.Staple.IsSome) |> List.map _.Id |> Set.ofList
-    let series (rows: Sim.Row list) =
-        rows.Head.Prices |> Map.keys |> Seq.filter (fun (_, g) -> staples.Contains g)
-        |> Seq.map (fun k -> k, rows |> List.choose (fun r -> Map.tryFind k r.Prices) |> Array.ofList)
-        |> Seq.filter (fun (_, xs) -> xs.Length = rows.Length) |> List.ofSeq
-    // 日ごとの値段の動き：|Δ ln p| の平均
-    let vol (rows: Sim.Row list) =
-        series rows |> List.averageBy (fun (_, xs) -> Array.pairwise xs |> Array.averageBy (fun (a, b) -> abs (log b - log a)))
-    // 揺れ：ln p と、その前後 30 日の平均との差の大きさ（ゆっくりした動きを除いた、行ったり来たりの大きさ）
-    let wobble (rows: Sim.Row list) =
-        series rows
-        |> List.averageBy (fun (_, xs) ->
-            let l = xs |> Array.map log
-            [| for i in 15 .. l.Length - 16 -> abs (l[i] - Array.average l[i - 15 .. i + 15]) |] |> Array.average)
-    // 町どうしの値段のばらつき：財ごとの ln p の町の間の標準偏差（全ての日の平均）
-    let spread (rows: Sim.Row list) =
-        rows
-        |> List.averageBy (fun r ->
-            r.Prices |> Map.toList |> List.filter (fun ((_, g), _) -> staples.Contains g) |> List.groupBy (fun ((_, g), _) -> g)
-            |> List.averageBy (fun (_, xs) ->
-                let l = xs |> List.map (snd >> log)
-                let m = List.average l
-                sqrt (l |> List.averageBy (fun x -> (x - m) ** 2.0))))
-    line "# 見えない商人をエージェントにしたら"
-    line ""
-    line "見えない商人を、今の「流れ」（値段の差に比例して物が動く式）から、行商人と同じ欲張りの判断で動く商人の群れに替えて回した実験です。"
-    line "乱数は使っていません。"
-    line ""
-    line "- 値段の日ごとの動き：日用品の全ての町の |Δ ln 値段| の平均（%）"
-    line "- 揺れ：値段と前後 30 日の平均との差（%）。ゆっくりした動きを除いた、行ったり来たりの大きさ"
-    line "- 町の間のばらつき：財ごとの町の間の値段の差（ln の標準偏差、%）。小さいほど、物が町の間をよく動いている"
-    line ""
-    line "| 設定 | 説明 | 値段の日ごとの動き | 揺れ | 町の間のばらつき | 行商人の終わりの所持金 | 商人の終わりの所持金の合計 | 所持金が尽きた商人 |"
-    line "|---|---|---|---|---|---|---|---|"
-    for name, desc, rows in runs do
-        let last = List.last rows
-        line $"| {name} | {desc} | {f2 (vol rows * 100.0)}%% | {f2 (wobble rows * 100.0)}%% | {f1 (spread rows * 100.0)}%% | {money last.Money} | {money last.MerchantMoney} | {last.MerchantsBroke} |"
-    line ""
-    let keys = [ "denver", "flour"; "central_city", "flour"; "salt_lake", "flour"; "ogden", "groceries"; "omaha", "bacon"; "cheyenne", "lumber" ]
-    for (t, g) in keys do
-        line $"**{townName w t}の{goodName w g}（月初めの値段）**"
-        line ""
-        line ("| 日付 | " + (runs |> List.map (fun (n, _, _) -> n) |> String.concat " | ") + " |")
-        line ("|---|" + (runs |> List.map (fun _ -> "---") |> String.concat "|") + "|")
-        let (_, _, first) = runs.Head
-        for i, r in List.indexed first do
-            if r.Date.Day = 1 && (r.Date.Month - 1) % 3 = 0 then
-                let cells =
-                    runs |> List.map (fun (_, _, rows) -> Map.tryFind (t, g) (List.item i rows).Prices |> Option.map money |> Option.defaultValue "—")
-                line ($"| {date r.Date} | " + String.concat " | " cells + " |")
-        line ""
     sb.ToString()
 
 let playCsv (w: World) (rows: Sim.Row list) =
@@ -341,23 +289,7 @@ let playCsv (w: World) (rows: Sim.Row list) =
 
 [<EntryPoint>]
 let main argv =
-    if argv.Length > 0 && argv[0] = "agents" then
-        // dotnet run --project src/Frontier.Report -- agents [商人の数] [ターン数]
-        let n = if argv.Length > 1 then int argv[1] else 30
-        let days = if argv.Length > 2 then int argv[2] else 2375
-        let w = Data.load "data"
-        let start = DateOnly(1865, 7, 1)
-        let setup k keep : Sim.AgentSetup option = Some { Count = n; Knowledge = k; Outfit = "ox12"; Money = 1000.0; KeepInnerFlows = keep }
-        let sw = Diagnostics.Stopwatch.StartNew()
-        let runs =
-            [ "A：流れ", "今の形（値段の差に比例する流れ）", Sim.runWith w Sim.Fog None start "omaha" 300.0 days
-              "B：商人・全部を知る", $"町どうしの流れの代わりに {n} 人の商人。全ての町のその日の値段を知る", Sim.runWith w Sim.Fog (setup Sim.Current false) start "omaha" 300.0 days
-              "C：商人・霧", $"町どうしの流れの代わりに {n} 人の商人。戦場の霧（今いる町と隣の噂）", Sim.runWith w Sim.Fog (setup Sim.Fog false) start "omaha" 300.0 days
-              "D：流れ＋商人", $"流れはそのままで、{n} 人の商人（全部を知る）を足す", Sim.runWith w Sim.Fog (setup Sim.Current true) start "omaha" 300.0 days ]
-        File.WriteAllText(Path.Combine("reports", "agents.md"), agentsReport w runs)
-        eprintfn "%d 通り・%d ms" runs.Length sw.ElapsedMilliseconds
-        0
-    elif argv.Length > 0 && argv[0] = "play" then
+    if argv.Length > 0 && argv[0] = "play" then
         // dotnet run --project src/Frontier.Report -- play [ターン数] [データ] [出力]
         let days = if argv.Length > 1 then int argv[1] else 2375
         let dataDir = if argv.Length > 2 then argv[2] else "data"

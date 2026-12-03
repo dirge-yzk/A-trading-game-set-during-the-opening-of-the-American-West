@@ -258,9 +258,3 @@ let stepDay (sys: System) (s: float[]) : float[] =
     for _ in 1 .. sys.SubSteps do
         x <- stepArray sys x
     x
-
-/// 流れの一部だけを残した系（実験用：町どうしの流れを、見えない商人のエージェントに置き換えるとき）。
-let restrict (keep: Flow -> bool) (sys: System) : System =
-    let sys' = { sys with Flows = sys.Flows |> List.filter keep }
-    let index = sys.Vars |> Array.mapi (fun i v -> v, i) |> Map.ofArray
-    { sys' with Updates = sys.Cells |> List.map (fun c -> compile (fun v -> index[v]) (rawUpdate sys' c)) |> Array.ofList }

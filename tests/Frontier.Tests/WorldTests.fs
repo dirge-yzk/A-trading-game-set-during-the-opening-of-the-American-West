@@ -124,17 +124,17 @@ let ``鉄道の完成の保証された幅に史実の完成日が入る`` () =
         | None -> ()
 
 [<Fact>]
-let ``売買は後の値段で全部を清算する：まとめて売り買いするほど1単位あたりが不利`` () =
+let ``売買は今の値段と後の値段の平均で清算する：まとめて買うほど1単位あたりが高い`` () =
     let _, r = all.Value.Head
     for KeyValue(_, gr) in r.Goods do
         for c in gr.System.Cells do
             let s = c.Ref
             let q = 0.3 * (s - c.Floor)
-            Assert.Equal(q * Market.priceAt c (s - q), Trip.buyCost c s q, 9)
-            Assert.Equal(q * Market.priceAt c (s + q), Trip.sellRevenue c s q, 9)
-            // 半分ずつ2回に分けた方が、1単位あたりの値段が良い
-            Assert.True(Trip.buyCost c s q > Trip.buyCost c s (q / 2.0) + Trip.buyCost c (s - q / 2.0) (q / 2.0))
-            Assert.True(Trip.sellRevenue c s q < Trip.sellRevenue c s (q / 2.0) + Trip.sellRevenue c (s + q / 2.0) (q / 2.0))
+            Assert.Equal(q * (Market.priceAt c s + Market.priceAt c (s - q)) / 2.0, Trip.buyCost c s q, 9)
+            Assert.Equal(q * (Market.priceAt c s + Market.priceAt c (s + q)) / 2.0, Trip.sellRevenue c s q, 9)
+            // 1単位あたり：多く買うほど高く、多く売るほど安い
+            Assert.True(Trip.buyCost c s q / q > Trip.buyCost c s (q / 2.0) / (q / 2.0))
+            Assert.True(Trip.sellRevenue c s q / q < Trip.sellRevenue c s (q / 2.0) / (q / 2.0))
 
 [<Fact>]
 let ``扱う町は流れでつながる：扱わない町を挟んでも孤立しない`` () =
@@ -174,3 +174,28 @@ let ``編成：積める重さは荷馬車の容量と家畜の力の小さい�
         Assert.Equal(min cap (pull - tare), float r.CapacityLb, 6)
         Assert.Equal(speed, float r.MilesPerDay, 6)
         Assert.True(Rig.isUsable r, $"{o.Name} が動けない")
+
+[<Fact>]
+let ``道筋の計画：食料が足り、どの区間も積める重さを超えない`` () =
+    let _, r = all.Value.Head
+    let w = world.Value
+    for outfit in w.Player.Outfits do
+        let rig = Rig.ofOutfit w outfit
+        let lookup = Analysis.cell r
+        let shortest t = Trip.shortestPaths w r.State rig t
+        for stops, paths in Route.routes shortest (fun _ -> true) "omaha" 3 3 do
+            let pl = Route.plan w lookup 1000.0 rig Map.empty stops paths
+            let n = if pl.Feasible then paths.Length else 0
+            let weight g = float (w.Goods |> List.find (fun x -> x.Id = g)).WeightLb
+            let perDay = Trip.provisionsPerDay w rig
+            for k in 0 .. n - 1 do
+                // 区間 k を出るときに積んでいる量 ＝ k までに買った量 − k までに売った量 − k より前の区間で食べた量
+                let aboard g =
+                    let sumTo (m: Map<string * int, float>) upto = m |> Map.toList |> List.sumBy (fun ((gg, kk), q) -> if gg = g && kk <= upto then q else 0.0)
+                    let eaten = perDay |> List.sumBy (fun (gg, d) -> if gg = g then d * float (List.sum (List.truncate k pl.LegDays)) else 0.0)
+                    sumTo pl.Buys k - sumTo pl.Sells k - eaten
+                for g, d in perDay do
+                    Assert.True(aboard g >= d * float pl.LegDays[k] - 1e-6, $"{g} が区間 {k} で足りない")
+                let lb = w.Goods |> List.sumBy (fun g -> max 0.0 (aboard g.Id) * weight g.Id)
+                let water = (Trip.costs w rig (fun _ -> 1.0) paths[k]).WaterLb
+                Assert.True(lb <= float rig.CapacityLb - water + 1e-6, $"区間 {k} で {lb} ポンド")
