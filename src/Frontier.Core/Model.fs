@@ -211,14 +211,26 @@ type Contract =
       /// 依頼が出る条件（出来事の Id。空なら最初から）
       Requires: string list }
 
+/// 噂（ほかの町の値段）が伝わる速さ。隣の町の値段が「距離 / 速さ」日前のものとして届く。
+type NewsSpec =
+    { TrailMilesPerDay: float<mi / day>
+      RailMilesPerDay: float<mi / day> }
+
+/// 町に泊まる日の費用：食事 = 旅の食料をその町の値段で買った額 × 倍率（下宿や食堂の手間賃）、それに宿代。
+type TownStay =
+    { BoardMultiplier: float
+      LodgingPerDay: float<usd / day> }
+
 type Player =
-    { /// 人が食べる財とその量
-      FoodGood: string
-      FoodPerDay: float<qty / day>
+    { /// 旅の食料（財 → 1日の量）。旅の日数分を出発地の値段で買って積む
+      Ration: Map<string, float<qty / day>>
+      /// 町に泊まる日の費用
+      TownStay: TownStay
       /// 人が1日に飲む水
       WaterLbPerDay: float<lb / day>
       /// 編成の例（小さい順。行商人の買い替えの候補）
-      Outfits: Outfit list }
+      Outfits: Outfit list
+      News: NewsSpec }
 
 type World =
     { Goods: Good list

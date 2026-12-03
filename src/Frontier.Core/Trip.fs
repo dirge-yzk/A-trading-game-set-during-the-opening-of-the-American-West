@@ -112,7 +112,7 @@ type Costs =
 let costs (w: World) (wagon: Rig) (priceAt: string -> float) (path: Path) =
     let p = w.Player
     let goodOf id = w.Goods |> List.find (fun g -> g.Id = id)
-    let supplies = (p.FoodGood, float p.FoodPerDay) :: (wagon.GrainPerDay |> Map.toList)
+    let supplies = (p.Ration |> Map.toList |> List.map (fun (g, q) -> g, float q)) @ (wagon.GrainPerDay |> Map.toList)
     let qty = supplies |> List.map (fun (g, perDay) -> g, path.Days * perDay)
     { FoodLb = qty |> List.sumBy (fun (g, q) -> q * float (goodOf g).WeightLb)
       // 水は水場で補給できるので、一番長い乾いた区間を越える分だけ積む

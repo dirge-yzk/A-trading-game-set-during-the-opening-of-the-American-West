@@ -1,4 +1,5 @@
 // 財。staple（日用品）は全ての町に市場がある（町の一覧に無ければ defaultSupply＝外から入ってくる程度で、余剰は少ない）。staple の無い財は、一覧に挙げた町だけが扱う。
+// 財は適度にまとめる：その財にしかない特徴（作る町・重さ・需要の場所など）が無ければ分けない。
 // 値段は 1865 年のドル。出典と「仮」の区別は docs/data-sources.md。
 [
  {
@@ -11,7 +12,9 @@
   "elasticity": 1.5,
   "recoveryPerDay": 0.01,
   "floorShare": 0.4,
-  "staple": { "defaultSupply": 0.5 },
+  "staple": {
+   "defaultSupply": 0.5
+  },
   "note": "基準価格はデンバーの平時 $5–6/100lb（1861）。床 0.4・ε1.5 で上限は約 4 倍＝1864 年秋の $24 と同じ桁"
  },
  {
@@ -24,34 +27,25 @@
   "elasticity": 1.3,
   "recoveryPerDay": 0.01,
   "floorShare": 0.4,
-  "staple": { "defaultSupply": 0.5 },
+  "staple": {
+   "defaultSupply": 0.5
+  },
   "note": "仮"
  },
  {
-  "id": "coffee",
-  "name": "コーヒー豆",
+  "id": "groceries",
+  "name": "コーヒーと砂糖",
   "unit": "100ポンド",
   "weightLb": 100,
-  "basePrice": 40.0,
-  "stockPerCapita": 0.03,
+  "basePrice": 35.0,
+  "stockPerCapita": 0.08,
   "elasticity": 1.0,
   "recoveryPerDay": 0.007,
   "floorShare": 0.4,
-  "staple": { "defaultSupply": 0.5 },
-  "note": "仮。ユタで 80¢/lb の記録（年は不明・信頼度低）"
- },
- {
-  "id": "sugar",
-  "name": "砂糖",
-  "unit": "100ポンド",
-  "weightLb": 100,
-  "basePrice": 30.0,
-  "stockPerCapita": 0.05,
-  "elasticity": 1.0,
-  "recoveryPerDay": 0.007,
-  "floorShare": 0.4,
-  "staple": { "defaultSupply": 0.5 },
-  "note": "仮。ユタで 50¢/lb の記録（年は不明・信頼度低）"
+  "staple": {
+   "defaultSupply": 0.5
+  },
+  "note": "コーヒー豆と砂糖をまとめた（どちらも東部から来る軽い食料品で、地元で作る町が無い＝分ける特徴が無い）。基準価格はコーヒー $40・砂糖 $30 の間（仮）。ユタでコーヒー 80¢/lb・砂糖 50¢/lb の記録（年は不明・低）"
  },
  {
   "id": "salt",
@@ -63,7 +57,9 @@
   "elasticity": 1.5,
   "recoveryPerDay": 0.007,
   "floorShare": 0.4,
-  "staple": { "defaultSupply": 0.5 },
+  "staple": {
+   "defaultSupply": 0.5
+  },
   "note": "仮。デンバーで 1865 年春に $100/樽（危機の値）"
  },
  {
@@ -76,34 +72,25 @@
   "elasticity": 0.8,
   "recoveryPerDay": 0.01,
   "floorShare": 0.4,
-  "staple": { "defaultSupply": 0.5 },
+  "staple": {
+   "defaultSupply": 0.5
+  },
   "note": "仮"
  },
  {
-  "id": "tools",
-  "name": "工具と金物",
+  "id": "merchandise",
+  "name": "雑貨（工具・金物・布地）",
   "unit": "100ポンド箱",
   "weightLb": 100,
-  "basePrice": 35.0,
-  "stockPerCapita": 0.02,
+  "basePrice": 42.0,
+  "stockPerCapita": 0.04,
   "elasticity": 0.8,
   "recoveryPerDay": 0.007,
   "floorShare": 0.4,
-  "staple": { "defaultSupply": 0.5 },
-  "note": "仮"
- },
- {
-  "id": "cloth",
-  "name": "布地",
-  "unit": "100ポンド梱",
-  "weightLb": 100,
-  "basePrice": 50.0,
-  "stockPerCapita": 0.02,
-  "elasticity": 0.8,
-  "recoveryPerDay": 0.007,
-  "floorShare": 0.4,
-  "staple": { "defaultSupply": 0.5 },
-  "note": "仮"
+  "staple": {
+   "defaultSupply": 0.5
+  },
+  "note": "工具・金物と布地をまとめた（どちらも東部の軽い工業製品で日用品＝分ける特徴が無い）。基準価格は工具 $35・布地 $50 の間（仮）"
  },
  {
   "id": "robes",
@@ -115,7 +102,9 @@
   "elasticity": 1.0,
   "recoveryPerDay": 0.007,
   "floorShare": 0.4,
-  "staple": { "defaultSupply": 0.5 },
+  "staple": {
+   "defaultSupply": 0.5
+  },
   "note": "推定。1830年代の東部で $4–4.75/枚、それに戦時の物価高を見込んだ。1871 年からの皮革狩りの皮とは本来別の品だが、試作では1つにまとめる"
  },
  {
@@ -128,7 +117,9 @@
   "elasticity": 1.5,
   "recoveryPerDay": 0.007,
   "floorShare": 0.4,
-  "staple": { "defaultSupply": 0.5 },
+  "staple": {
+   "defaultSupply": 0.5
+  },
   "note": "薪と製材を1つにまとめた。デンバーの薪 約 $20/cord に対しセジウィック砦（ジュールスバーグ）$105/cord（1865–67・中）、シャイアンの製材 $100–120/1,000 ft（1867・低〜中）、UP 沿線 $40–60（約 1870・低）。床 0.4・ε1.5 で上限は基準の約 4 倍。重いので陸路では遠くへ運べず、鉄道で差が縮む"
  },
  {
@@ -141,7 +132,9 @@
   "elasticity": 1.5,
   "recoveryPerDay": 0.01,
   "floorShare": 0.4,
-  "staple": { "defaultSupply": 0.5 },
+  "staple": {
+   "defaultSupply": 0.5
+  },
   "note": "トウモロコシと燕麦。全米 $0.62–0.78/bu（56 lb）＝約 $1.2/100 lb、セジウィック砦 約 $7/bu＝約 $12.5/100 lb（中）。床 0.4・ε1.5 で上限 約 $11.9。ラバが食べる（牛は草で足りる）"
  }
 ]

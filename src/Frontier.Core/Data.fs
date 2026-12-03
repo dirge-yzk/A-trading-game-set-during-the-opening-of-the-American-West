@@ -94,7 +94,11 @@ let validate (w: World) : string list =
           if not (goods.Contains ct.Good) then yield $"契約 {ct.Id} の財 {ct.Good} が無い"
           for r in ct.Requires do
               if not (events.Contains r) then yield $"契約 {ct.Id} の前提 {r} が無い"
-      if not (goods.Contains w.Player.FoodGood) then yield "食料の財が無い"
+      if w.Player.Ration.IsEmpty then yield "旅の食料が無い"
+      for KeyValue(g, q) in w.Player.Ration do
+          if not (goods.Contains g) then yield $"旅の食料の財 {g} が無い"
+          if q < 0.0<qty/day> then yield $"旅の食料 {g} の量が負"
+      if w.Player.TownStay.BoardMultiplier < 1.0 || w.Player.TownStay.LodgingPerDay < 0.0<usd/day> then yield "町に泊まる費用が不正"
       for g in w.Goods do
           match g.Draft, g.Vehicle with
           | Some _, Some _ -> yield $"財 {g.Id} が家畜と荷馬車の両方になっている"

@@ -193,7 +193,7 @@ let townsReport (w: World) (path: (DateOnly * Event option * Config.Config * Ana
     sb.ToString()
 
 /// 1日1ターンで回した記録（見るための物。保証には使わない）。
-let playReport (w: World) (start: DateOnly) (rows: Sim.Row list) (dailyDays: int) =
+let playReport (w: World) (knowledge: Sim.Knowledge) (start: DateOnly) (rows: Sim.Row list) (dailyDays: int) =
     let sb = StringBuilder()
     let line (s: string) = sb.AppendLine s |> ignore
     let flowText (f: Sim.FlowLog) =
@@ -204,26 +204,32 @@ let playReport (w: World) (start: DateOnly) (rows: Sim.Row list) (dailyDays: int
     line ""
     line "保証のためではなく、1日ずつ何が起きるかを見るための記録です。乱数は使っていないので、何度回しても同じになります。"
     line ""
+    match knowledge with
+    | Sim.Fog ->
+        line "- 行商人の知っていること：**戦場の霧**。今いる町のその日の値段と、隣の町の噂（距離 / 噂の速さ 日前の値段）だけ。知った値段は覚えているが古くなる"
+    | Sim.Omniscient ->
+        line "- 行商人の知っていること：**神の目線**。全ての町のその日の値段と平衡の値段を知っている"
+    line ""
     line $"- 行商人：オマハから、所持金 $300・{w.Player.Outfits.Head.Name}で始める"
-    line "- 行商人の方針（欲張り）：1日あたりの見込み利益が一番大きい旅を選ぶ。空荷で別の町へ移ってから仕入れる旅も比べる。行き先の値段は「その日の値段」と「平衡の値段」の安い方で見積もる"
+    line "- 行商人の方針（欲張り）：知っている値段で、1日あたりの見込み利益が一番大きい旅を選ぶ。空荷で別の町へ移ってから仕入れる旅も比べる。神の目線のときは、行き先の値段を「その日の値段」と「平衡の値段」の安い方で見積もる"
     line "- 編成の買い替え：次の編成との差（荷馬車と家畜）をその町の市場で売り買いする。正味の代金の2倍の所持金があれば替える"
     line "- 見えない商人の流れ：その日の流量（1刻みの流量 × 刻みの数）。金額の大きい順に3本"
     line "- 全ての日の数字は playthrough.csv"
     line ""
     line $"## 最初の {dailyDays} ターン（毎日）"
     line ""
-    line "| ターン | 日付 | 行商人のいる所 | 行商人と町のやり取り | 所持金 | 積荷 | 世界の出来事 | 鉄道の工事 | 見えない商人の主な流れ |"
-    line "|---|---|---|---|---|---|---|---|---|"
+    line "| ターン | 日付 | 行商人のいる所 | 行商人と町のやり取り | 所持金 | 積荷 | 知っている値段 | 世界の出来事 | 鉄道の工事 | 見えない商人の主な流れ |"
+    line "|---|---|---|---|---|---|---|---|---|---|"
     for r in rows |> List.truncate dailyDays do
-        line $"| {r.Day + 1} | {date r.Date} | {r.Where} | {cells r.Actions} | {money r.Money} | {r.Cargo} | {cells r.Events} | {cells r.Rail} | {cells (r.Flows |> List.truncate 3 |> List.map flowText)} |"
+        line $"| {r.Day + 1} | {date r.Date} | {r.Where} | {cells r.Actions} | {money r.Money} | {r.Cargo} | {r.Info} | {cells r.Events} | {cells r.Rail} | {cells (r.Flows |> List.truncate 3 |> List.map flowText)} |"
     line ""
     line "## それ以降（行商人のやり取りか、世界の出来事があったターンだけ）"
     line ""
-    line "| ターン | 日付 | 行商人と町のやり取り | 所持金 | 積荷 | 世界の出来事 |"
-    line "|---|---|---|---|---|---|"
+    line "| ターン | 日付 | 行商人と町のやり取り | 所持金 | 積荷 | 知っている値段 | 世界の出来事 |"
+    line "|---|---|---|---|---|---|---|"
     for r in rows |> List.skip (min dailyDays rows.Length) do
         if not r.Actions.IsEmpty || not r.Events.IsEmpty then
-            line $"| {r.Day + 1} | {date r.Date} | {cells r.Actions} | {money r.Money} | {r.Cargo} | {cells r.Events} |"
+            line $"| {r.Day + 1} | {date r.Date} | {cells r.Actions} | {money r.Money} | {r.Cargo} | {r.Info} | {cells r.Events} |"
     line ""
     let shown = [ "flour"; "ox" ] |> List.filter (fun g -> w.Goods |> List.exists (fun x -> x.Id = g))
     line ("## 月初めの値段（" + (shown |> List.map (goodName w) |> String.concat "・") + "）と所持金")
@@ -237,6 +243,32 @@ let playReport (w: World) (start: DateOnly) (rows: Sim.Row list) (dailyDays: int
             let cellsP = towns |> List.collect (fun t -> shown |> List.map (fun g -> Map.tryFind (t, g) r.Prices |> Option.map money |> Option.defaultValue "—"))
             let buf = r.Buffalo |> Seq.map (fun (KeyValue(_, v)) -> f2 v) |> String.concat " "
             line ($"| {date r.Date} | " + String.concat " | " cellsP + $" | {buf} | {money r.Money} |")
+    sb.ToString()
+
+/// 神の目線と戦場の霧の比べ（年ごと）。
+let compareReport (w: World) (runs: (string * Sim.Row list) list) =
+    let sb = StringBuilder()
+    let line (s: string) = sb.AppendLine s |> ignore
+    let sale = Text.RegularExpressions.Regex(@"を売る（平均 \$[0-9.]+・売上 \$[0-9.]+・仕入れとの差 \$(-?[0-9.]+)）")
+    line "# 神の目線と戦場の霧"
+    line ""
+    line "同じ世界・同じ行商人の方針で、知っていることだけを変えて回した結果です。"
+    line ""
+    line ("| 年 | " + (runs |> List.map (fun (n, _) -> $"{n}：売った回数 | {n}：利益 | {n}：損をした回数 | {n}：空荷の移動 | {n}：待った日") |> String.concat " | ") + " |")
+    line ("|---|" + (runs |> List.collect (fun _ -> [ "---"; "---"; "---"; "---"; "---" ]) |> String.concat "|") + "|")
+    let years = runs |> List.collect (fun (_, rows) -> rows |> List.map (fun r -> r.Date.Year)) |> List.distinct |> List.sort
+    for y in years do
+        let cols =
+            runs
+            |> List.collect (fun (_, rows) ->
+                let rs = rows |> List.filter (fun r -> r.Date.Year = y)
+                let diffs = rs |> List.collect (fun r -> r.Actions |> List.collect (fun a -> [ for m in sale.Matches a -> float m.Groups[1].Value ]))
+                let count (k: string) = rs |> List.sumBy (fun r -> r.Actions |> List.filter (fun a -> a.Contains k) |> List.length)
+                [ string diffs.Length; money (List.sum diffs); string (diffs |> List.filter (fun d -> d < 0.0) |> List.length); string (count "空荷で"); string (count "で待つ") ])
+        line ($"| {y} | " + String.concat " | " cols + " |")
+    line ""
+    line ("| 終わりの所持金 | " + (runs |> List.map (fun (n, rows) -> $"{n}：{money (List.last rows).Money}") |> String.concat " | ") + " |")
+    line "|---|---|"
     sb.ToString()
 
 let playCsv (w: World) (rows: Sim.Row list) =
@@ -260,10 +292,13 @@ let main argv =
         let start = DateOnly(1865, 7, 1)
         let w = Data.load dataDir
         let sw = Diagnostics.Stopwatch.StartNew()
-        let rows = Sim.run w start "omaha" 300.0 days
+        let rows = Sim.run w Sim.Fog start "omaha" 300.0 days
+        let god = Sim.run w Sim.Omniscient start "omaha" 300.0 days
         Directory.CreateDirectory outDir |> ignore
-        File.WriteAllText(Path.Combine(outDir, "playthrough.md"), playReport w start rows 120)
+        File.WriteAllText(Path.Combine(outDir, "playthrough.md"), playReport w Sim.Fog start rows 120)
         File.WriteAllText(Path.Combine(outDir, "playthrough.csv"), playCsv w rows)
+        File.WriteAllText(Path.Combine(outDir, "playthrough-omniscient.md"), playReport w Sim.Omniscient start god 0)
+        File.WriteAllText(Path.Combine(outDir, "fog.md"), compareReport w [ "神の目線", god; "戦場の霧", rows ])
         eprintfn "%d ターン・%d ms" rows.Length sw.ElapsedMilliseconds
         0
     else

@@ -17,27 +17,11 @@
     "supply": 1.5
    },
    {
-    "good": "coffee",
-    "supply": 1.0
-   },
-   {
-    "good": "sugar",
-    "supply": 1.0
-   },
-   {
     "good": "salt",
     "supply": 0.8
    },
    {
     "good": "whiskey",
-    "supply": 1.0
-   },
-   {
-    "good": "tools",
-    "supply": 1.0
-   },
-   {
-    "good": "cloth",
     "supply": 1.0
    },
    {
@@ -67,6 +51,14 @@
    {
     "good": "freight_wagon",
     "supply": 1.5
+   },
+   {
+    "good": "groceries",
+    "supply": 1.0
+   },
+   {
+    "good": "merchandise",
+    "supply": 1.0
    }
   ],
   "note": "人口は 1860 年 1,883 と 1870 年 16,083 の幾何補間。UP の東の起点"
@@ -88,14 +80,6 @@
     "supply": 0.6
    },
    {
-    "good": "coffee",
-    "supply": 0.6
-   },
-   {
-    "good": "sugar",
-    "supply": 0.6
-   },
-   {
     "good": "whiskey",
     "supply": 0.8
    },
@@ -110,6 +94,10 @@
    {
     "good": "mule",
     "supply": 1.2
+   },
+   {
+    "good": "groceries",
+    "supply": 0.6
    }
   ],
   "note": "陸軍の砦と民間の集落（ドビータウン）。人口は仮"
@@ -131,20 +119,8 @@
     "supply": 0.6
    },
    {
-    "good": "coffee",
-    "supply": 0.6
-   },
-   {
-    "good": "sugar",
-    "supply": 0.6
-   },
-   {
     "good": "whiskey",
     "supply": 0.7
-   },
-   {
-    "good": "tools",
-    "supply": 0.6
    },
    {
     "good": "robes",
@@ -161,6 +137,14 @@
    {
     "good": "freight_wagon",
     "supply": 0.8
+   },
+   {
+    "good": "groceries",
+    "supply": 0.6
+   },
+   {
+    "good": "merchandise",
+    "supply": 0.6
    }
   ],
   "note": "1866 年に UP が作った町。1866–67 年の冬の終点で約 2,000 人（True West）"
@@ -205,24 +189,8 @@
     "supply": 0.6
    },
    {
-    "good": "coffee",
-    "supply": 0.6
-   },
-   {
-    "good": "sugar",
-    "supply": 0.6
-   },
-   {
     "good": "whiskey",
     "supply": 1.0
-   },
-   {
-    "good": "tools",
-    "supply": 0.8
-   },
-   {
-    "good": "cloth",
-    "supply": 0.7
    },
    {
     "good": "robes",
@@ -254,6 +222,14 @@
    },
    {
     "good": "freight_wagon",
+    "supply": 0.8
+   },
+   {
+    "good": "groceries",
+    "supply": 0.6
+   },
+   {
+    "good": "merchandise",
     "supply": 0.8
    }
   ],
@@ -295,28 +271,12 @@
     "supply": 0.8
    },
    {
-    "good": "coffee",
-    "supply": 0.8
-   },
-   {
-    "good": "sugar",
-    "supply": 0.8
-   },
-   {
     "good": "salt",
     "supply": 0.6
    },
    {
     "good": "whiskey",
     "supply": 0.8
-   },
-   {
-    "good": "tools",
-    "supply": 0.7
-   },
-   {
-    "good": "cloth",
-    "supply": 0.7
    },
    {
     "good": "robes",
@@ -341,6 +301,14 @@
    {
     "good": "freight_wagon",
     "supply": 1.0
+   },
+   {
+    "good": "groceries",
+    "supply": 0.8
+   },
+   {
+    "good": "merchandise",
+    "supply": 0.7
    }
   ],
   "note": "1867 年に UP が作った町。1869 年の準州の調査で 2,305 人"
@@ -354,10 +322,6 @@
   "population": 400,
   "markets": [
    {
-    "good": "cloth",
-    "supply": 0.6
-   },
-   {
     "good": "robes",
     "supply": 3.0
    },
@@ -367,6 +331,10 @@
    },
    {
     "good": "mule",
+    "supply": 0.6
+   },
+   {
+    "good": "merchandise",
     "supply": 0.6
    }
   ],
@@ -385,10 +353,6 @@
     "supply": 0.6
    },
    {
-    "good": "tools",
-    "supply": 0.6
-   },
-   {
     "good": "lumber",
     "supply": 2.5
    },
@@ -398,6 +362,10 @@
    },
    {
     "good": "freight_wagon",
+    "supply": 0.6
+   },
+   {
+    "good": "merchandise",
     "supply": 0.6
    }
   ],
@@ -494,10 +462,6 @@
     "supply": 1.0
    },
    {
-    "good": "cloth",
-    "supply": 0.6
-   },
-   {
     "good": "lumber",
     "supply": 1.2
    },
@@ -523,6 +487,10 @@
    },
    {
     "good": "freight_wagon",
+    "supply": 0.6
+   },
+   {
+    "good": "merchandise",
     "supply": 0.6
    }
   ],
