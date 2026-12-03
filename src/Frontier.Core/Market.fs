@@ -17,6 +17,7 @@
 ///   価格_i(S) = 基準価格_i · (基準在庫_i / S)^ε
 ///
 /// 流れは「その財を扱う所」どうしを結ぶ。間に扱わない町があれば素通りする（輸送費は道ごとに足す）。
+/// 鉄道だけでつながる所どうしは、間の町が扱っていても市場を通さずに直接結ぶ（通しの流れ・強さは両端の小さい方）。
 /// 流れは「a から引いて b に足す」1つの物としてしか書けない（Flow 型）。
 /// ＝町の間の流れは財を湧かせも消しもしない（保存）。これが縮小の証明の要（Check.fs）。
 module Frontier.Core.Market
@@ -214,21 +215,63 @@ let build (w: World) (st: State) (g: Good) (subSteps: int) (normal: Map<string, 
                         go frontier best settled
         go (Set.singleton (0.0, a)) (Map.ofList [ a, (0.0, [], true) ]) Set.empty
         |> Map.filter (fun id _ -> id <> a && (endpoint id).IsSome)
+    // 鉄道の通しの流れ：鉄道だけでつながる「扱う所」どうしは、間の町の市場を通さずに直接運ぶ（オマハ → ソルトレイクの通しの貨車）。
+    // 隣どうしの流れだけだと、遠くの大きな町への荷が途中の小さな町の市場を中継することになり、
+    // 小さな町の流れの細さが詰まりになって、鉄道が開いても値段の差が運賃まで縮まなかった。
+    // a から鉄道の区間だけを通って着ける扱う所と、そこまでの一番安い（輸送費, 道の列）。途中の町は扱っていても素通りする。外の市場は通り抜けない。
+    let railReach (a: string) =
+        let isExt id = w.Externals |> List.exists (fun e -> e.Id = id)
+        let rec go (frontier: Set<float * string>) (best: Map<string, float * string list>) (settled: Set<string>) =
+            if frontier.IsEmpty then best
+            else
+                let (c, node) as top = frontier.MinimumElement
+                let frontier = frontier.Remove top
+                if settled.Contains node then go frontier best settled
+                else
+                    let settled = settled.Add node
+                    let _, routes = best[node]
+                    if node <> a && isExt node then go frontier best settled
+                    else
+                        let frontier, best =
+                            Map.tryFind node legsOf
+                            |> Option.defaultValue []
+                            |> List.filter (fun (_, _, mode, _) -> mode = "rail")
+                            |> List.fold
+                                (fun (f: Set<float * string>, b: Map<string, float * string list>) (nb, rid, mode, leg) ->
+                                    let nc = c + legCost mode leg
+                                    match Map.tryFind nb b with
+                                    | Some(oc, _) when oc <= nc -> f, b
+                                    | _ -> f.Add(nc, nb), b.Add(nb, (nc, routes @ [ rid ])))
+                                (frontier, best)
+                        go frontier best settled
+        go (Set.singleton (0.0, a)) (Map.ofList [ a, (0.0, []) ]) Set.empty
+        |> Map.filter (fun id _ -> id <> a && (endpoint id).IsSome)
     let ids =
         (markets |> Map.keys |> List.ofSeq) @ (w.Externals |> List.map _.Id |> List.filter (fun e -> (endpoint e).IsSome))
-    let flows =
+    // 隣どうしの流れ（扱わない町だけを挟む）と、鉄道の通しの流れ（隣どうしの鉄道の流れが無い組だけ）
+    let pairs =
         [ for a in ids do
-              for KeyValue(b, (cost, routes, allRail)) in reachFrom a do
-                  if compare a b < 0 then
+              let near = reachFrom a
+              for KeyValue(b, v) in near do
+                  if compare a b < 0 then yield a, b, v, false
+              for KeyValue(b, (cost, routes)) in railReach a do
+                  let adjacentRail = match Map.tryFind b near with Some(_, _, allRail) -> allRail | None -> false
+                  // 外の市場どうしの通しの流れは地図の外の話なので作らない
+                  let bothOuter = not (cellOf.ContainsKey a) && not (cellOf.ContainsKey b)
+                  if compare a b < 0 && not adjacentRail && not bothOuter then yield a, b, (cost, routes, true), true ]
+    let flows =
+        [ for a, b, (cost, routes, allRail), through in pairs do
                       let ea, eb = (endpoint a).Value, (endpoint b).Value
                       let mode = if allRail then "rail" else "trail"
                       let mp = modeParams w mode
                       // 流れの強さ：γ × 基準在庫 / 基準価格。両端が町なら大きい方に合わせる。
                       // 小さい方に合わせると、線路の途中の小さな町（砦など）が中継の詰まりになり、
                       // 鉄道が開いても値段の差が縮まなかった。単調性は1日の刻みを細かくして保つ（Check.requiredSubSteps）。
+                      // 通しの流れは両端の小さい方に合わせる（それぞれの町が自分の大きさに見合った量だけ通しで取引する。
+                      // 小さな町の刻みが細かくなりすぎない）。
                       let gg =
                           [ scaleOf ea; scaleOf eb ] |> List.choose id
-                          |> List.map (fun (r, p) -> float mp.NpcGamma * r / p) |> List.max
+                          |> List.map (fun (r, p) -> float mp.NpcGamma * r / p) |> (if through then List.min else List.max)
                       let dz = DeadZone(priceOf eb -. priceOf ea, cost)
                       // 2段目：普段の流れのまわりで頭打ち。普段からのずれの「遅い割合」はそのまま、
                       // 残りは ± 幅 × 両端の普段の値段の平均 で頭打ち（見えない商人もすぐには大きく動かない）。
