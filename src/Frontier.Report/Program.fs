@@ -5,6 +5,7 @@
 /// 出力：
 ///   reports/checks.md  … 起こりうる全ての世界の形についての静的な検査（単調性・縮小率・バッファロー）
 ///   reports/history.md … 史実の順路の各形の平衡の価格、鉄道の開通の見込み、儲かる旅、納品契約
+///   reports/towns.md   … 町の特色（名物・高い物・物価の水準・似すぎた町の組）
 module Frontier.Report.Program
 
 open System
@@ -112,11 +113,11 @@ let historyReport (w: World) (start: DateOnly) (path: (DateOnly * Event option *
         for ch, town, _ in r.State.Camps do
             line $"- {ch.Name}の工事の野営地：{townName w town}（充足率 {f2 (Railroad.satisfaction w r ch)}）"
         line ""
-        line "**儲かる旅（1日あたりの利益の上位、荷馬車の段ごと）**"
+        line "**儲かる旅（1日あたりの利益の上位、編成ごと）**"
         line ""
-        line "| 荷馬車 | 出発 → 到着 | 財 | 量 | 仕入れ平均 | 売値平均 | 日数 | 水の重さ | 利益 | 1日あたり |"
+        line "| 編成 | 出発 → 到着 | 財 | 量 | 仕入れ平均 | 売値平均 | 日数 | 水の重さ | 利益 | 1日あたり |"
         line "|---|---|---|---|---|---|---|---|---|---|"
-        for wagon in w.Player.Wagons do
+        for wagon in w.Player.Outfits |> List.map (Rig.ofOutfit w) do
             let plans =
                 Trip.allPlans w r wagon
                 |> List.filter (fun p -> p.Profit > 0.0)
@@ -128,19 +129,67 @@ let historyReport (w: World) (start: DateOnly) (path: (DateOnly * Event option *
                     $"| {wagon.Name} | {townName w p.Origin} → {townName w p.Dest} | {goodName w p.Good} | {f1 p.Quantity} | {money p.BuyAvg} | {money p.SellAvg} | {f1 p.Days} | {f0 p.WaterLb} | {money p.Profit} | {money p.PerDay} |"
         line ""
         let contracts =
-            w.Player.Wagons
+            w.Player.Outfits
+            |> List.map (Rig.ofOutfit w)
             |> List.collect (fun wagon -> Trip.contractPlans w r wagon |> List.map (fun cp -> wagon, cp))
             |> List.filter (fun (_, cp) -> cp.Feasible)
             |> List.groupBy (fun (_, cp) -> cp.Contract.Id)
         if not contracts.IsEmpty then
-            line "**納品契約（期限に間に合う中で最良の仕入れ先と荷馬車）**"
+            line "**納品契約（期限に間に合う中で最良の仕入れ先と編成）**"
             line ""
-            line "| 契約 | 荷馬車 | 仕入れ先 | 往復 | 日数 | 利益 |"
+            line "| 契約 | 編成 | 仕入れ先 | 往復 | 日数 | 利益 |"
             line "|---|---|---|---|---|---|"
             for _, xs in contracts do
                 let wagon, cp = xs |> List.maxBy (fun (_, cp) -> cp.Profit)
                 line $"| {cp.Contract.Name} | {wagon.Name} | {townName w cp.Source} | {cp.Trips} | {f0 cp.Days} | {money cp.Profit} |"
             line ""
+    sb.ToString()
+
+/// 町の特色（平衡の値段から。開始の形・大陸横断鉄道がつながった形・最後の形）。
+let townsReport (w: World) (path: (DateOnly * Event option * Config.Config * Analysis.ConfigResult) list) =
+    let sb = StringBuilder()
+    let line (s: string) = sb.AppendLine s |> ignore
+    let pct (x: float) = (if x >= 0.0 then "+" else "−") + f0 (abs (exp x - 1.0) * 100.0) + "%"
+    line "# 町の特色"
+    line ""
+    line "平衡の値段から出した、町ごとの名物と高い物です（シミュレーションは使っていません）。"
+    line ""
+    line "- 相対価格：その財を扱う町の中央値と比べた値段"
+    line "- 名物：中央値より 15% 以上安い物、その町で作っている物（自給の度合い > 1）、扱う町が 3 つ以下の物"
+    line "- 物価の水準：積荷の財の相対価格の平均"
+    line $"- 町の距離：両方で扱う財は相対価格の差、片方だけが扱う財は 1 として平均。{Character.similarThreshold} 未満は「似すぎ」"
+    line ""
+    let picks =
+        [ yield "開始の形", List.head path
+          match path |> List.tryFind (fun (_, ev, _, _) -> ev |> Option.exists (fun e -> e.Id = "up_promontory")) with
+          | Some x -> yield "大陸横断鉄道がつながった形", x
+          | None -> ()
+          yield "最後の形", List.last path ]
+    for title, (d, _, c, r) in picks do
+        let ps = Character.profiles w r
+        line $"## {title}（{date d}）"
+        line ""
+        line $"世界の形：{Config.describe w c}"
+        line ""
+        line "| 町 | 物価の水準 | 扱う財の数 | 名物 | 高い物 |"
+        line "|---|---|---|---|---|"
+        for p in ps do
+            let show xs = xs |> List.map (fun (g, x) -> $"{goodName w g} {pct x}") |> String.concat "、"
+            line $"| {townName w p.Town} | {pct p.Level} | {p.Rel.Count} | {show p.Specialties} | {show p.Dear} |"
+        line ""
+        line "**近い町の組（上位 6）**"
+        line ""
+        line "| 町 | 町 | 距離 |"
+        line "|---|---|---|"
+        for p in Character.pairs ps |> List.truncate 6 do
+            line $"| {townName w p.A} | {townName w p.B} | {f3 p.Distance} |"
+        line ""
+        match Character.warnings w ps with
+        | [] -> line "- 設計の警告：なし"
+        | ws ->
+            for x in ws do
+                line $"- 設計の警告：{x}"
+        line ""
     sb.ToString()
 
 /// 1日1ターンで回した記録（見るための物。保証には使わない）。
@@ -155,9 +204,9 @@ let playReport (w: World) (start: DateOnly) (rows: Sim.Row list) (dailyDays: int
     line ""
     line "保証のためではなく、1日ずつ何が起きるかを見るための記録です。乱数は使っていないので、何度回しても同じになります。"
     line ""
-    line "- 行商人：オマハから、所持金 $300・軽い荷馬車で始める"
-    line "- 行商人の方針（欲張り）：今いる町のその日の値段で、1日あたりの見込み利益が一番大きい旅を選ぶ。着くまでに値段が動くことは考えない"
-    line "- 荷馬車の買い替え：次の段の値段の2倍の所持金があれば買う"
+    line $"- 行商人：オマハから、所持金 $300・{w.Player.Outfits.Head.Name}で始める"
+    line "- 行商人の方針（欲張り）：1日あたりの見込み利益が一番大きい旅を選ぶ。空荷で別の町へ移ってから仕入れる旅も比べる。行き先の値段は「その日の値段」と「平衡の値段」の安い方で見積もる"
+    line "- 編成の買い替え：次の編成との差（荷馬車と家畜）をその町の市場で売り買いする。正味の代金の2倍の所持金があれば替える"
     line "- 見えない商人の流れ：その日の流量（1刻みの流量 × 刻みの数）。金額の大きい順に3本"
     line "- 全ての日の数字は playthrough.csv"
     line ""
@@ -176,15 +225,16 @@ let playReport (w: World) (start: DateOnly) (rows: Sim.Row list) (dailyDays: int
         if not r.Actions.IsEmpty || not r.Events.IsEmpty then
             line $"| {r.Day + 1} | {date r.Date} | {cells r.Actions} | {money r.Money} | {r.Cargo} | {cells r.Events} |"
     line ""
-    line "## 月初めの値段（小麦粉・ベーコン）と所持金"
+    let shown = [ "flour"; "ox" ] |> List.filter (fun g -> w.Goods |> List.exists (fun x -> x.Id = g))
+    line ("## 月初めの値段（" + (shown |> List.map (goodName w) |> String.concat "・") + "）と所持金")
     line ""
     let towns = [ "omaha"; "north_platte"; "cheyenne"; "denver"; "salt_lake" ]
-    let head = towns |> List.collect (fun t -> [ $"{townName w t} 小麦粉"; $"{townName w t} ベーコン" ])
+    let head = towns |> List.collect (fun t -> shown |> List.map (fun g -> $"{townName w t} {goodName w g}"))
     line ("| 日付 | " + String.concat " | " head + " | バッファロー | 所持金 |")
     line ("|---|" + String.concat "|" (head |> List.map (fun _ -> "---")) + "|---|---|")
     for r in rows do
         if r.Date.Day = 1 then
-            let cellsP = towns |> List.collect (fun t -> [ "flour"; "bacon" ] |> List.map (fun g -> Map.tryFind (t, g) r.Prices |> Option.map money |> Option.defaultValue "—"))
+            let cellsP = towns |> List.collect (fun t -> shown |> List.map (fun g -> Map.tryFind (t, g) r.Prices |> Option.map money |> Option.defaultValue "—"))
             let buf = r.Buffalo |> Seq.map (fun (KeyValue(_, v)) -> f2 v) |> String.concat " "
             line ($"| {date r.Date} | " + String.concat " | " cellsP + $" | {buf} | {money r.Money} |")
     sb.ToString()
@@ -227,6 +277,7 @@ let main argv =
         Directory.CreateDirectory outDir |> ignore
         File.WriteAllText(Path.Combine(outDir, "checks.md"), checksReport w all)
         File.WriteAllText(Path.Combine(outDir, "history.md"), historyReport w start path)
+        File.WriteAllText(Path.Combine(outDir, "towns.md"), townsReport w path)
         let bad = all |> List.sumBy (fun (_, r) -> (r.Goods |> Seq.sumBy (fun (KeyValue(_, g)) -> g.Check.Violations.Length)) + r.BuffaloViolations.Length)
         eprintfn "世界の形 %d 通り・違反 %d 件・%d ms" all.Length bad sw.ElapsedMilliseconds
         if bad = 0 then 0 else 1

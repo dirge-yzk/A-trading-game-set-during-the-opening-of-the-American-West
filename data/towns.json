@@ -10,23 +10,23 @@
   "markets": [
    {
     "good": "flour",
-    "supply": 1.0
-   },
-   {
-    "good": "bacon",
     "supply": 1.2
    },
    {
+    "good": "bacon",
+    "supply": 1.5
+   },
+   {
     "good": "coffee",
-    "supply": 0.6
+    "supply": 1.0
    },
    {
     "good": "sugar",
-    "supply": 0.6
+    "supply": 1.0
    },
    {
     "good": "salt",
-    "supply": 0.6
+    "supply": 0.8
    },
    {
     "good": "whiskey",
@@ -34,15 +34,39 @@
    },
    {
     "good": "tools",
-    "supply": 0.6
+    "supply": 1.0
    },
    {
     "good": "cloth",
-    "supply": 0.6
+    "supply": 1.0
    },
    {
     "good": "robes",
     "supply": 0.5
+   },
+   {
+    "good": "lumber",
+    "supply": 0.8
+   },
+   {
+    "good": "ox",
+    "supply": 1.5
+   },
+   {
+    "good": "mule",
+    "supply": 1.0
+   },
+   {
+    "good": "light_wagon",
+    "supply": 1.5
+   },
+   {
+    "good": "farm_wagon",
+    "supply": 1.5
+   },
+   {
+    "good": "freight_wagon",
+    "supply": 1.5
    }
   ],
   "note": "人口は 1860 年 1,883 と 1870 年 16,083 の幾何補間。UP の東の起点"
@@ -57,39 +81,39 @@
   "markets": [
    {
     "good": "flour",
-    "supply": 0.5
+    "supply": 0.6
    },
    {
     "good": "bacon",
-    "supply": 0.5
+    "supply": 0.6
    },
    {
     "good": "coffee",
-    "supply": 0.5
+    "supply": 0.6
    },
    {
     "good": "sugar",
-    "supply": 0.5
-   },
-   {
-    "good": "salt",
-    "supply": 0.5
+    "supply": 0.6
    },
    {
     "good": "whiskey",
-    "supply": 0.5
-   },
-   {
-    "good": "tools",
-    "supply": 0.5
-   },
-   {
-    "good": "cloth",
-    "supply": 0.5
+    "supply": 0.8
    },
    {
     "good": "robes",
     "supply": 1.5
+   },
+   {
+    "good": "lumber",
+    "supply": 0.5
+   },
+   {
+    "good": "ox",
+    "supply": 0.6
+   },
+   {
+    "good": "mule",
+    "supply": 1.2
    }
   ],
   "note": "陸軍の砦と民間の集落（ドビータウン）。人口は仮"
@@ -104,19 +128,19 @@
   "markets": [
    {
     "good": "flour",
-    "supply": 0.5
+    "supply": 0.6
    },
    {
     "good": "bacon",
-    "supply": 0.5
+    "supply": 0.6
    },
    {
     "good": "coffee",
-    "supply": 0.5
+    "supply": 0.6
    },
    {
     "good": "sugar",
-    "supply": 0.5
+    "supply": 0.6
    },
    {
     "good": "salt",
@@ -124,11 +148,11 @@
    },
    {
     "good": "whiskey",
-    "supply": 0.5
+    "supply": 0.7
    },
    {
     "good": "tools",
-    "supply": 0.5
+    "supply": 0.6
    },
    {
     "good": "cloth",
@@ -137,6 +161,18 @@
    {
     "good": "robes",
     "supply": 1.0
+   },
+   {
+    "good": "lumber",
+    "supply": 0.5
+   },
+   {
+    "good": "ox",
+    "supply": 0.7
+   },
+   {
+    "good": "freight_wagon",
+    "supply": 0.8
    }
   ],
   "note": "1866 年に UP が作った町。1866–67 年の冬の終点で約 2,000 人（True West）"
@@ -158,32 +194,20 @@
     "supply": 0.5
    },
    {
-    "good": "coffee",
-    "supply": 0.5
-   },
-   {
-    "good": "sugar",
-    "supply": 0.5
-   },
-   {
-    "good": "salt",
-    "supply": 0.5
-   },
-   {
     "good": "whiskey",
-    "supply": 0.5
-   },
-   {
-    "good": "tools",
-    "supply": 0.5
-   },
-   {
-    "good": "cloth",
-    "supply": 0.5
+    "supply": 0.8
    },
    {
     "good": "robes",
     "supply": 1.0
+   },
+   {
+    "good": "lumber",
+    "supply": 0.5
+   },
+   {
+    "good": "ox",
+    "supply": 0.6
    }
   ],
   "note": "駅馬車の駅。1865 年 2 月に焼かれて再建。セジウィック砦が近い。人口は仮"
@@ -198,19 +222,19 @@
   "markets": [
    {
     "good": "flour",
-    "supply": 0.5
+    "supply": 1.0
    },
    {
     "good": "bacon",
-    "supply": 0.5
+    "supply": 0.6
    },
    {
     "good": "coffee",
-    "supply": 0.5
+    "supply": 0.6
    },
    {
     "good": "sugar",
-    "supply": 0.5
+    "supply": 0.6
    },
    {
     "good": "salt",
@@ -218,19 +242,43 @@
    },
    {
     "good": "whiskey",
-    "supply": 0.5
+    "supply": 1.0
    },
    {
     "good": "tools",
-    "supply": 0.5
+    "supply": 0.8
    },
    {
     "good": "cloth",
-    "supply": 0.5
+    "supply": 0.7
    },
    {
     "good": "robes",
-    "supply": 0.5
+    "supply": 0.6
+   },
+   {
+    "good": "lumber",
+    "supply": 1.5
+   },
+   {
+    "good": "ox",
+    "supply": 1.0
+   },
+   {
+    "good": "mule",
+    "supply": 0.8
+   },
+   {
+    "good": "light_wagon",
+    "supply": 0.8
+   },
+   {
+    "good": "farm_wagon",
+    "supply": 0.8
+   },
+   {
+    "good": "freight_wagon",
+    "supply": 0.8
    }
   ],
   "note": "1858 年の金鉱の町。1870 年 4,759 人。1864–65 年に小麦粉が平時の約 4 倍になった"
@@ -274,6 +322,14 @@
    {
     "good": "cloth",
     "supply": 0.5
+   },
+   {
+    "good": "lumber",
+    "supply": 2.0
+   },
+   {
+    "good": "mule",
+    "supply": 0.6
    }
   ],
   "note": "金鉱の町。1860 年 598 人・1870 年 2,360 人の幾何補間"
@@ -288,39 +344,59 @@
   "markets": [
    {
     "good": "flour",
-    "supply": 0.5
+    "supply": 0.8
    },
    {
     "good": "bacon",
-    "supply": 0.5
+    "supply": 0.8
    },
    {
     "good": "coffee",
-    "supply": 0.5
+    "supply": 0.8
    },
    {
     "good": "sugar",
-    "supply": 0.5
+    "supply": 0.8
    },
    {
     "good": "salt",
-    "supply": 0.5
+    "supply": 0.6
    },
    {
     "good": "whiskey",
-    "supply": 0.5
+    "supply": 0.8
    },
    {
     "good": "tools",
-    "supply": 0.5
+    "supply": 0.7
    },
    {
     "good": "cloth",
-    "supply": 0.5
+    "supply": 0.7
    },
    {
     "good": "robes",
-    "supply": 0.5
+    "supply": 0.6
+   },
+   {
+    "good": "lumber",
+    "supply": 0.6
+   },
+   {
+    "good": "ox",
+    "supply": 0.8
+   },
+   {
+    "good": "mule",
+    "supply": 1.2
+   },
+   {
+    "good": "farm_wagon",
+    "supply": 0.7
+   },
+   {
+    "good": "freight_wagon",
+    "supply": 1.0
    }
   ],
   "note": "1867 年に UP が作った町。1869 年の準州の調査で 2,305 人"
@@ -350,10 +426,6 @@
     "supply": 0.5
    },
    {
-    "good": "salt",
-    "supply": 0.5
-   },
-   {
     "good": "whiskey",
     "supply": 0.5
    },
@@ -363,11 +435,19 @@
    },
    {
     "good": "cloth",
-    "supply": 0.5
+    "supply": 0.6
    },
    {
     "good": "robes",
     "supply": 3.0
+   },
+   {
+    "good": "lumber",
+    "supply": 0.8
+   },
+   {
+    "good": "mule",
+    "supply": 0.6
    }
   ],
   "note": "交易所から陸軍の砦へ。ラコタ・シャイアン・アラパホとの交易と条約の場所。人口は仮"
@@ -397,20 +477,28 @@
     "supply": 0.5
    },
    {
-    "good": "salt",
-    "supply": 0.5
-   },
-   {
     "good": "whiskey",
-    "supply": 0.5
+    "supply": 0.6
    },
    {
     "good": "tools",
-    "supply": 0.5
+    "supply": 0.6
    },
    {
     "good": "cloth",
     "supply": 0.5
+   },
+   {
+    "good": "lumber",
+    "supply": 2.5
+   },
+   {
+    "good": "ox",
+    "supply": 0.6
+   },
+   {
+    "good": "freight_wagon",
+    "supply": 0.6
    }
   ],
   "note": "1868 年に UP が作った町。最初は約 700 人・1868 年末に約 4,000 人（NPS）。人口は仮"
@@ -440,20 +528,16 @@
     "supply": 0.5
    },
    {
-    "good": "salt",
-    "supply": 0.5
-   },
-   {
     "good": "whiskey",
-    "supply": 0.5
+    "supply": 0.6
    },
    {
     "good": "tools",
     "supply": 0.5
    },
    {
-    "good": "cloth",
-    "supply": 0.5
+    "good": "lumber",
+    "supply": 0.7
    }
   ],
   "note": "1868 年の UP の町。人口は仮"
@@ -468,11 +552,11 @@
   "markets": [
    {
     "good": "flour",
-    "supply": 0.5
+    "supply": 0.8
    },
    {
     "good": "bacon",
-    "supply": 0.5
+    "supply": 0.6
    },
    {
     "good": "coffee",
@@ -480,10 +564,6 @@
    },
    {
     "good": "sugar",
-    "supply": 0.5
-   },
-   {
-    "good": "salt",
     "supply": 0.5
    },
    {
@@ -500,7 +580,27 @@
    },
    {
     "good": "robes",
-    "supply": 0.5
+    "supply": 0.8
+   },
+   {
+    "good": "lumber",
+    "supply": 1.0
+   },
+   {
+    "good": "ox",
+    "supply": 1.5
+   },
+   {
+    "good": "mule",
+    "supply": 1.5
+   },
+   {
+    "good": "light_wagon",
+    "supply": 0.8
+   },
+   {
+    "good": "farm_wagon",
+    "supply": 0.8
    }
   ],
   "note": "1843 年の交易所、のち陸軍の砦。1868 年にショショーニとの条約。人口は仮"
@@ -535,7 +635,7 @@
    },
    {
     "good": "whiskey",
-    "supply": 0.5
+    "supply": 1.0
    },
    {
     "good": "tools",
@@ -543,7 +643,31 @@
    },
    {
     "good": "cloth",
-    "supply": 0.5
+    "supply": 0.6
+   },
+   {
+    "good": "lumber",
+    "supply": 1.2
+   },
+   {
+    "good": "ox",
+    "supply": 1.5
+   },
+   {
+    "good": "mule",
+    "supply": 0.8
+   },
+   {
+    "good": "light_wagon",
+    "supply": 0.8
+   },
+   {
+    "good": "farm_wagon",
+    "supply": 1.0
+   },
+   {
+    "good": "freight_wagon",
+    "supply": 0.6
    }
   ],
   "note": "1847 年のモルモンの入植地。1870 年 12,854 人。ユタの小麦粉は 1861 年にデンバーへ運ばれていた。人口は補間"
@@ -574,19 +698,27 @@
    },
    {
     "good": "salt",
-    "supply": 1.5
+    "supply": 1.0
    },
    {
     "good": "whiskey",
-    "supply": 0.5
+    "supply": 0.6
    },
    {
     "good": "tools",
     "supply": 0.5
    },
    {
-    "good": "cloth",
-    "supply": 0.5
+    "good": "lumber",
+    "supply": 1.0
+   },
+   {
+    "good": "ox",
+    "supply": 1.2
+   },
+   {
+    "good": "farm_wagon",
+    "supply": 0.8
    }
   ],
   "note": "モルモンの入植地。1860 年 1,164 人・1870 年 3,127 人の幾何補間"

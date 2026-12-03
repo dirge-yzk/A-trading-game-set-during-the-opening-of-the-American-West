@@ -90,11 +90,37 @@ let validate (w: World) : string list =
           if not (goods.Contains ct.Good) then yield $"契約 {ct.Id} の財 {ct.Good} が無い"
           for r in ct.Requires do
               if not (events.Contains r) then yield $"契約 {ct.Id} の前提 {r} が無い"
-      if not (goods.Contains w.Player.FoodGood) then yield "食料の財が無い" ]
+      if not (goods.Contains w.Player.FoodGood) then yield "食料の財が無い"
+      for g in w.Goods do
+          match g.Draft, g.Vehicle with
+          | Some _, Some _ -> yield $"財 {g.Id} が家畜と荷馬車の両方になっている"
+          | Some d, None ->
+              if d.PullLb <= 0.0<lb> || d.MilesPerDay <= 0.0<mi/day> || d.FeedPerDay < 0.0<usd/day> || d.WaterLbPerDay < 0.0<lb/day> then
+                  yield $"家畜 {g.Id} の性質が不正"
+          | None, Some v ->
+              if v.CapacityLb <= 0.0<lb> || v.TareLb < 0.0<lb> || v.WearCostPerMile < 0.0<usd/mi> then yield $"荷馬車 {g.Id} の性質が不正"
+          | None, None -> ()
+      if w.Player.Outfits.IsEmpty then yield "編成の例が無い"
+      for o in w.Player.Outfits do
+          let parts =
+              [ for KeyValue(id, n) in o.Parts do
+                    match w.Goods |> List.tryFind (fun g -> g.Id = id) with
+                    | Some g when g.IsCargo -> yield Error $"編成 {o.Id} の {id} は家畜でも荷馬車でもない"
+                    | Some g when n < 0 -> yield Error $"編成 {o.Id} の {id} の数が負"
+                    | Some g -> yield Ok(g, float n)
+                    | None -> yield Error $"編成 {o.Id} が未知の財 {id} を指す" ]
+          for p in parts do
+              match p with
+              | Error e -> yield e
+              | Ok _ -> ()
+          let ok = parts |> List.choose (function Ok x -> Some x | Error _ -> None)
+          let pull = ok |> List.sumBy (fun (g, n) -> g.Draft |> Option.map (fun d -> float d.PullLb * n) |> Option.defaultValue 0.0)
+          let tare = ok |> List.sumBy (fun (g, n) -> g.Vehicle |> Option.map (fun v -> float v.TareLb * n) |> Option.defaultValue 0.0)
+          if pull <= tare then yield $"編成 {o.Id} は家畜の力が荷馬車の自重に足りない（動けない）" ]
 
 let load (dir: string) : World =
     let w =
-        { Goods = read dir "goods.json"
+        { Goods = read<Good list> dir "goods.json" @ read dir "outfit-goods.json"
           Towns = read dir "towns.json"
           Externals = read dir "externals.json"
           Routes = read dir "routes.json"

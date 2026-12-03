@@ -12,7 +12,13 @@
    "whiskey": 40.0,
    "tools": 20.0,
    "cloth": 30.0,
-   "robes": 5.0
+   "robes": 5.0,
+   "lumber": 18.0,
+   "ox": 45.0,
+   "mule": 120.0,
+   "light_wagon": 90.0,
+   "farm_wagon": 110.0,
+   "freight_wagon": 300.0
   }
  },
  {
@@ -27,7 +33,8 @@
    "whiskey": 60.0,
    "tools": 30.0,
    "cloth": 40.0,
-   "robes": 4.0
+   "robes": 4.0,
+   "lumber": 25.0
   }
  }
 ]

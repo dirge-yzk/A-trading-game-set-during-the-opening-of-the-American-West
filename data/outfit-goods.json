@@ -1,0 +1,69 @@
+// 家畜と荷馬車（財として町の市場で売り買いし、値段も動く）。値は全て仮（docs/research/outfits-and-town-character.md で差し替える）。
+// weightLb：家畜は追って歩かせる費用・家畜車の運賃の換算の重さ、荷馬車は自重（鉄道で運ぶときの重さ）。
+[
+ {
+  "id": "ox",
+  "name": "牛（くびきの雄牛）",
+  "unit": "頭",
+  "weightLb": 300,
+  "basePrice": 60.0,
+  "stockPerCapita": 0.05,
+  "elasticity": 1.0,
+  "recoveryPerDay": 0.01,
+  "floorShare": 0.4,
+  "draft": { "pullLb": 750, "milesPerDay": 13, "feedPerDay": 0.1, "waterLbPerDay": 100 },
+  "note": "仮"
+ },
+ {
+  "id": "mule",
+  "name": "ラバ",
+  "unit": "頭",
+  "weightLb": 250,
+  "basePrice": 150.0,
+  "stockPerCapita": 0.02,
+  "elasticity": 1.0,
+  "recoveryPerDay": 0.01,
+  "floorShare": 0.4,
+  "draft": { "pullLb": 800, "milesPerDay": 18, "feedPerDay": 0.35, "waterLbPerDay": 70 },
+  "note": "仮"
+ },
+ {
+  "id": "light_wagon",
+  "name": "軽い荷馬車",
+  "unit": "台",
+  "weightLb": 700,
+  "basePrice": 120.0,
+  "stockPerCapita": 0.005,
+  "elasticity": 1.0,
+  "recoveryPerDay": 0.007,
+  "floorShare": 0.4,
+  "vehicle": { "capacityLb": 1200, "tareLb": 700, "wearCostPerMile": 0.008 },
+  "note": "仮"
+ },
+ {
+  "id": "farm_wagon",
+  "name": "荷馬車（移民・農家の型）",
+  "unit": "台",
+  "weightLb": 1300,
+  "basePrice": 150.0,
+  "stockPerCapita": 0.01,
+  "elasticity": 1.0,
+  "recoveryPerDay": 0.007,
+  "floorShare": 0.4,
+  "vehicle": { "capacityLb": 2500, "tareLb": 1300, "wearCostPerMile": 0.012 },
+  "note": "仮"
+ },
+ {
+  "id": "freight_wagon",
+  "name": "大型の貨物馬車",
+  "unit": "台",
+  "weightLb": 3000,
+  "basePrice": 400.0,
+  "stockPerCapita": 0.004,
+  "elasticity": 1.0,
+  "recoveryPerDay": 0.007,
+  "floorShare": 0.4,
+  "vehicle": { "capacityLb": 6000, "tareLb": 3000, "wearCostPerMile": 0.025 },
+  "note": "仮"
+ }
+]

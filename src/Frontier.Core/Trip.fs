@@ -2,7 +2,7 @@
 ///
 /// 1回の旅の利益 = 売上 − 仕入れ − 鉄道の運賃 − 固定費
 ///   売上・仕入れ：自分の売買で値段が動く分を積分で入れる（売るほど値が下がり、買うほど値が上がる）
-///   固定費：食料（出発地の値段）＋家畜の餌（荷馬車の段）＋摩耗の修理費
+///   固定費：食料（出発地の値段）＋家畜の餌＋摩耗の修理費＋鉄道に編成（荷馬車と家畜）を乗せる運賃
 ///   積める量：荷馬車の容量 − 食料の重さ − 一番長い乾いた区間を越える水の重さ
 /// 野盗・武器と弾薬・隊商は後回し（docs/design.md の「保留」）。
 module Frontier.Core.Trip
@@ -26,7 +26,7 @@ type Plan =
     { Origin: string
       Dest: string
       Good: string
-      Wagon: WagonTier
+      Rig: Rig
       Quantity: float
       BuyAvg: float
       SellAvg: float
@@ -37,7 +37,7 @@ type Plan =
       Profit: float }
     member p.PerDay = if p.Days > 0.0 then p.Profit / p.Days else 0.0
 
-let private legsFrom (w: World) (st: State) (wagon: WagonTier) =
+let private legsFrom (w: World) (st: State) (wagon: Rig) =
     [ for r in w.Routes do
           if st.Towns.Contains r.A && st.Towns.Contains r.B then
               match Market.activeLeg st r with
@@ -56,7 +56,7 @@ let private legsFrom (w: World) (st: State) (wagon: WagonTier) =
               | None -> () ]
 
 /// 出発地から各町への最短（日数）の道（ダイクストラ法）。
-let shortestPaths (w: World) (st: State) (wagon: WagonTier) (origin: string) : Map<string, Path> =
+let shortestPaths (w: World) (st: State) (wagon: Rig) (origin: string) : Map<string, Path> =
     let legs = legsFrom w st wagon |> List.groupBy _.From |> Map.ofList
     let rec go (frontier: Set<float * string>) (best: Map<string, Path>) =
         if frontier.IsEmpty then best
@@ -107,7 +107,7 @@ type Costs =
       Fixed: float
       RailMiles: float }
 
-let costs (w: World) (wagon: WagonTier) (foodPrice: float) (path: Path) =
+let costs (w: World) (wagon: Rig) (foodPrice: float) (path: Path) =
     let p = w.Player
     let foodGood = w.Goods |> List.find (fun g -> g.Id = p.FoodGood)
     let foodQty = path.Days * float p.FoodPerDay
@@ -118,13 +118,15 @@ let costs (w: World) (wagon: WagonTier) (foodPrice: float) (path: Path) =
         foodQty * foodPrice
         + path.Days * float wagon.UpkeepPerDay
         + (path.Legs |> List.sumBy (fun l -> if l.Mode = "trail" then l.Miles * l.Roughness * float wagon.WearCostPerMile else 0.0))
+        + (path.Legs |> List.sumBy (fun l -> if l.Mode = "rail" then l.Miles else 0.0)) * float w.Modes.Rail.PlayerFreightPerLbMile * float wagon.RailWeightLb
       RailMiles = path.Legs |> List.sumBy (fun l -> if l.Mode = "rail" then l.Miles else 0.0) }
 
 /// 町と財から（その市場、今の在庫）を引く関数。平衡の在庫でも、その日の在庫でもよい。
 type CellLookup = string -> string -> (Market.Cell * float) option
 
 /// 1つの道と1つの財についての最良の旅（在庫は cellOf から読む）。所持金 budget を超えて仕入れない。
-let planWith (w: World) (cellOf: CellLookup) (budget: float) (wagon: WagonTier) (origin: string) (dest: string) (path: Path) (good: Good) : Plan option =
+let planWith (w: World) (cellOf: CellLookup) (budget: float) (wagon: Rig) (origin: string) (dest: string) (path: Path) (good: Good) : Plan option =
+    if not good.IsCargo || not (Rig.isUsable wagon) then None else
     match cellOf good.Id origin, cellOf good.Id dest, cellOf w.Player.FoodGood origin with
     | Some(co, so), Some(cd, sd), Some(cf, sf) ->
         let foodPrice = Market.priceAt cf sf
@@ -143,7 +145,7 @@ let planWith (w: World) (cellOf: CellLookup) (budget: float) (wagon: WagonTier) 
         let profit q = sellRevenue cd sd q - buyCost co so q - freight q - c.Fixed
         let q = maximize profit 0.0 qMax
         Some
-            { Origin = origin; Dest = dest; Good = good.Id; Wagon = wagon
+            { Origin = origin; Dest = dest; Good = good.Id; Rig = wagon
               Quantity = q
               BuyAvg = (if q > 0.0 then buyCost co so q / q else 0.0)
               SellAvg = (if q > 0.0 then sellRevenue cd sd q / q else 0.0)
@@ -151,11 +153,11 @@ let planWith (w: World) (cellOf: CellLookup) (budget: float) (wagon: WagonTier) 
     | _ -> None
 
 /// 平衡の在庫での最良の旅（所持金の制約なし）。
-let plan (w: World) (r: Analysis.ConfigResult) (wagon: WagonTier) (origin: string) (dest: string) (path: Path) (good: Good) : Plan option =
+let plan (w: World) (r: Analysis.ConfigResult) (wagon: Rig) (origin: string) (dest: string) (path: Path) (good: Good) : Plan option =
     planWith w (Analysis.cell r) infinity wagon origin dest path good
 
 /// その形での全ての旅の候補（町の組 × 財）。
-let allPlans (w: World) (r: Analysis.ConfigResult) (wagon: WagonTier) : Plan list =
+let allPlans (w: World) (r: Analysis.ConfigResult) (wagon: Rig) : Plan list =
     let towns = r.State.Towns |> Set.toList
     [ for o in towns do
           let paths = shortestPaths w r.State wagon o
@@ -163,7 +165,7 @@ let allPlans (w: World) (r: Analysis.ConfigResult) (wagon: WagonTier) : Plan lis
               if o <> d then
                   match Map.tryFind d paths with
                   | Some path ->
-                      for g in w.Goods do
+                      for g in w.Goods |> List.filter _.IsCargo do
                           match plan w r wagon o d path g with
                           | Some pl when pl.Quantity > 0.0 -> yield pl
                           | _ -> ()
@@ -179,13 +181,13 @@ type ContractPlan =
 
 /// 納品契約を、ある出発地から仕入れて果たす損得（値段は固定なので世界に輪を作らない）。
 /// 積みきれなければ往復する（帰りの空荷の旅の固定費も数える）。
-let contractPlans (w: World) (r: Analysis.ConfigResult) (wagon: WagonTier) : ContractPlan list =
+let contractPlans (w: World) (r: Analysis.ConfigResult) (wagon: Rig) : ContractPlan list =
     let done' = applied w r.State.Config |> List.map _.Id |> Set.ofList
     [ for ct in w.Contracts do
           if r.State.Towns.Contains ct.Town && ct.Requires |> List.forall done'.Contains then
               let good = w.Goods |> List.find (fun g -> g.Id = ct.Good)
               for o in r.State.Towns do
-                  if o <> ct.Town then
+                  if o <> ct.Town && Rig.isUsable wagon then
                       match Map.tryFind ct.Town (shortestPaths w r.State wagon o), Analysis.cell r ct.Good o, Analysis.price r w.Player.FoodGood o with
                       | Some path, Some(co, so), Some foodPrice ->
                           let c = costs w wagon foodPrice path

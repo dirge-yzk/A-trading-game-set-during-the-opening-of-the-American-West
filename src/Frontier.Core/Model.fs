@@ -8,6 +8,25 @@ module Frontier.Core.Model
 /// 財の数量の単位（財ごとに「袋」「樽」「枚」などが違うので、型の上では1つにまとめる）
 [<Measure>] type qty
 
+/// 荷馬車を引く家畜としての性質（牛・ラバなど）。家畜は自分で歩くので、積荷の容量は使わない。
+type DraftSpec =
+    { /// 1頭で引ける総重量（荷馬車の自重 + 積荷）
+      PullLb: float<lb>
+      /// 疲労を織り込んだ1日の行程（荷を引いているとき）
+      MilesPerDay: float<mi / day>
+      /// 1日の餌代（草で足りる牛は安く、穀物が要るラバは高い）
+      FeedPerDay: float<usd / day>
+      /// 1日に要る水の重さ（乾いた区間ではこれを積む）
+      WaterLbPerDay: float<lb / day> }
+
+/// 荷馬車としての性質。何台でもつなげられる（先頭の荷馬車に後ろの荷馬車をつなぐ、当時のやり方）。
+type VehicleSpec =
+    { CapacityLb: float<lb>
+      /// 自重（家畜が引く重さに入る）
+      TareLb: float<lb>
+      /// 1マイル・道の悪さ1あたりの摩耗の修理費の期待値（1台あたり）
+      WearCostPerMile: float<usd / mi> }
+
 type Good =
     { Id: string
       Name: string
@@ -24,7 +43,13 @@ type Good =
       RecoveryPerDay: float</day>
       /// 在庫の床 = 基準在庫 × この割合（床があるので価格の傾きに上限がつく。価格の上限 = 基準価格 × (1/床の割合)^ε）
       FloorShare: float
+      /// 家畜なら、その性質（このとき WeightLb は輸送費の換算の重さ＝追って歩かせる費用や家畜車の運賃に使う）
+      Draft: DraftSpec option
+      /// 荷馬車なら、その性質（このとき WeightLb は鉄道で運ぶときの重さ）
+      Vehicle: VehicleSpec option
       Note: string option }
+    /// 積荷として運ぶ財か（家畜と荷馬車は、編成の一部として売り買いする）
+    member g.IsCargo = g.Draft.IsNone && g.Vehicle.IsNone
 
 type MarketSpec =
     { Good: string
@@ -136,19 +161,28 @@ type BuffaloRegion =
       /// 毛皮の目標在庫の下限の割合（0 にすると価格が定義できない）
       MinShare: float }
 
-type WagonTier =
+/// 編成の例（荷馬車と家畜の組）。荷馬車も家畜も財なので、値段はその町の市場で決まる。
+type Outfit =
     { Id: string
       Name: string
+      /// 財の Id → 台数・頭数
+      Parts: Map<string, int> }
+
+/// 編成から出した旅の性質（Rig.stats）。
+type Rig =
+    { Name: string
+      /// 積める重さ = min(荷馬車の容量の和, 家畜の引ける総重量 − 荷馬車の自重の和)
       CapacityLb: float<lb>
-      /// 疲労を織り込んだ1日の行程
+      /// 一番遅い家畜の速さ
       MilesPerDay: float<mi / day>
-      /// 家畜の餌などの1日の費用
+      /// 家畜の餌代の和
       UpkeepPerDay: float<usd / day>
-      /// 乾いた区間で家畜と人が1日に必要とする水の重さ
+      /// 人と家畜の水
       WaterLbPerDay: float<lb / day>
-      /// 1マイル・道の悪さ1あたりの摩耗の修理費の期待値
+      /// 荷馬車の摩耗の和
       WearCostPerMile: float<usd / mi>
-      Price: float<usd> }
+      /// 鉄道に乗せるときの編成の重さ（荷馬車と家畜）
+      RailWeightLb: float<lb> }
 
 type Contract =
     { Id: string
@@ -166,7 +200,10 @@ type Player =
     { /// 人が食べる財とその量
       FoodGood: string
       FoodPerDay: float<qty / day>
-      Wagons: WagonTier list }
+      /// 人が1日に飲む水
+      WaterLbPerDay: float<lb / day>
+      /// 編成の例（小さい順。行商人の買い替えの候補）
+      Outfits: Outfit list }
 
 type World =
     { Goods: Good list

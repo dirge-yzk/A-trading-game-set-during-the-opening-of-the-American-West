@@ -11,11 +11,13 @@
     <Compile Include="Model.fs" />
     <Compile Include="Data.fs" />
     <Compile Include="Config.fs" />
+    <Compile Include="Rig.fs" />
     <Compile Include="Buffalo.fs" />
     <Compile Include="Market.fs" />
     <Compile Include="Check.fs" />
     <Compile Include="Solve.fs" />
     <Compile Include="Analysis.fs" />
+    <Compile Include="Character.fs" />
     <Compile Include="Railroad.fs" />
     <Compile Include="Trip.fs" />
     <Compile Include="Sim.fs" />

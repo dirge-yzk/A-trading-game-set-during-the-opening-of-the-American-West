@@ -1,6 +1,8 @@
 /// 平衡（定常状態）を出す。更新が縮小写像なので平衡はただ1つ。
 ///
 /// 求め方：ニュートン法で F(S) = S を解き、うまくいかなければ反復 S ← F(S) に切り替える（反復は必ず収束する）。
+/// 不感帯（輸送費）の角があるので、ニュートン法の1歩は残差 ‖F(S) − S‖ が減るまで半分にする（直線探索）。
+/// 角の近くで行ったり来たりして反復に落ちるのを防ぐ。
 /// どちらで求めても、最後に Banach の評価で誤差の上限を出す：
 ///   ‖S − S*‖ ≤ ‖F(S) − S‖ / (1 − ρ)
 /// これは「シミュレーションで確かめる」のではなく、不動点の計算と、その誤差の証明である。
@@ -74,10 +76,11 @@ let steady (sys: System) (rho: float) (tol: float) : Result =
         let mutable s = s0
         let mutable iters = 0
         let mutable stop = false
-        while not stop && iters < 50 do
+        while not stop && iters < 100 do
             iters <- iters + 1
             let fs = F s
-            if norm1 fs s / (1.0 - rho) <= goal then stop <- true
+            let r0 = norm1 fs s
+            if r0 / (1.0 - rho) <= goal then stop <- true
             else
                 // (I − J_F) Δ = F(S) − S
                 let m = Array2D.zeroCreate n n
@@ -89,7 +92,15 @@ let steady (sys: System) (rho: float) (tol: float) : Result =
                     for i in 0 .. n - 1 do
                         m[i, j] <- (if i = j then 1.0 else 0.0) - (fp[i] - fs[i]) / h
                 match solveLinear m (Array.init n (fun i -> fs[i] - s[i])) with
-                | Some d -> s <- clampBox (Array.init n (fun i -> s[i] + d[i]))
+                | Some d ->
+                    let rec search t k =
+                        if k = 30 then None
+                        else
+                            let s' = clampBox (Array.init n (fun i -> s[i] + t * d[i]))
+                            if norm1 (F s') s' < (1.0 - 1e-4 * t) * r0 then Some s' else search (t / 2.0) (k + 1)
+                    match search 1.0 0 with
+                    | Some s' -> s <- s'
+                    | None -> stop <- true
                 | None -> stop <- true
         s, iters
     // 反復（縮小写像なので必ず収束する）

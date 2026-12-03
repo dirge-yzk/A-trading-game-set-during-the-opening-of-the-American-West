@@ -107,5 +107,17 @@
   "recoveryPerDay": 0.007,
   "floorShare": 0.4,
   "note": "推定。1830年代の東部で $4–4.75/枚、それに戦時の物価高を見込んだ。1871 年からの皮革狩りの皮とは本来別の品だが、試作では1つにまとめる"
+ },
+ {
+  "id": "lumber",
+  "name": "材木",
+  "unit": "1,000ボードフィート",
+  "weightLb": 2500,
+  "basePrice": 40.0,
+  "stockPerCapita": 0.01,
+  "elasticity": 1.5,
+  "recoveryPerDay": 0.007,
+  "floorShare": 0.4,
+  "note": "仮。重いので陸路では遠くへ運べない（木の無い平原の町は高い）。鉄道で差が縮む"
  }
 ]
