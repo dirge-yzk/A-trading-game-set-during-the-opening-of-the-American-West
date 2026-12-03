@@ -18,7 +18,8 @@
    "light_wagon": 90.0,
    "farm_wagon": 100.0,
    "freight_wagon": 200.0,
-   "iron": 7.0
+   "iron": 7.0,
+   "coal": 9.0
   }
  },
  {

@@ -3,6 +3,7 @@
 // カーニー砦の日付（1866 年夏）とグリーンリバーの日付（1868 年秋）は日が分からないので仮の日にした。
 // 野営地の需要は「会社の補給列車で運ばない分を地元で買う量」の仮の値。
 // 皮革の需要の日付と値段は仮（1871 年にイギリスとペンシルベニアのなめし業者が注文したのが始まり）。
+// 鉱山の開発の日付と出典は docs/research/mining-1865-1871.md（検索結果の抜粋のみ）。目標在庫の倍率（factor）の大きさは仮：1 より小さい＝需要が増えて値が上がる、大きい＝産地になって値が下がる。
 [
  {
   "id": "up",
@@ -245,6 +246,235 @@
       "ext": "east",
       "good": "robes",
       "price": 15.0
+     }
+    ],
+    "trackMiles": 0
+   }
+  ]
+ },
+ {
+  "id": "mining",
+  "name": "鉱山の開発",
+  "events": [
+   {
+    "id": "mine_southpass",
+    "name": "サウスパスで金鉱（カリッサ鉱脈）",
+    "date": "1867-06-15",
+    "requires": [],
+    "effects": [
+     {
+      "type": "ScaleTarget",
+      "town": "fort_bridger",
+      "good": "flour",
+      "factor": 0.6
+     },
+     {
+      "type": "ScaleTarget",
+      "town": "fort_bridger",
+      "good": "bacon",
+      "factor": 0.6
+     },
+     {
+      "type": "ScaleTarget",
+      "town": "fort_bridger",
+      "good": "merchandise",
+      "factor": 0.6
+     },
+     {
+      "type": "ScaleTarget",
+      "town": "fort_bridger",
+      "good": "whiskey",
+      "factor": 0.6
+     },
+     {
+      "type": "ScaleTarget",
+      "town": "salt_lake",
+      "good": "flour",
+      "factor": 0.9
+     }
+    ],
+    "trackMiles": 0
+   },
+   {
+    "id": "mine_blackhawk",
+    "name": "ブラックホークに精錬所（ボストン・アンド・コロラド）",
+    "date": "1868-01-15",
+    "requires": [],
+    "effects": [
+     {
+      "type": "ScaleTarget",
+      "town": "central_city",
+      "good": "coal",
+      "factor": 0.5
+     },
+     {
+      "type": "ScaleTarget",
+      "town": "central_city",
+      "good": "lumber",
+      "factor": 0.8
+     },
+     {
+      "type": "ScaleTarget",
+      "town": "central_city",
+      "good": "iron",
+      "factor": 0.8
+     }
+    ],
+    "trackMiles": 0
+   },
+   {
+    "id": "mine_wyocoal",
+    "name": "ロックスプリングスとカーボンの炭鉱が開く",
+    "date": "1868-09-01",
+    "requires": [
+     "up_greenriver"
+    ],
+    "effects": [
+     {
+      "type": "ScaleTarget",
+      "town": "green_river",
+      "good": "coal",
+      "factor": 6.0
+     },
+     {
+      "type": "ScaleTarget",
+      "town": "laramie",
+      "good": "coal",
+      "factor": 2.0
+     }
+    ],
+    "trackMiles": 0
+   },
+   {
+    "id": "mine_utahrail",
+    "name": "鉄道で鉱石と石炭が動き出す（エマ鉱山・ビンガム・コールヴィル）",
+    "date": "1870-01-13",
+    "requires": [
+     "uc_saltlake"
+    ],
+    "effects": [
+     {
+      "type": "ScaleTarget",
+      "town": "salt_lake",
+      "good": "coal",
+      "factor": 2.5
+     },
+     {
+      "type": "ScaleTarget",
+      "town": "salt_lake",
+      "good": "merchandise",
+      "factor": 0.8
+     },
+     {
+      "type": "ScaleTarget",
+      "town": "salt_lake",
+      "good": "bacon",
+      "factor": 0.85
+     },
+     {
+      "type": "ScaleTarget",
+      "town": "salt_lake",
+      "good": "flour",
+      "factor": 0.9
+     },
+     {
+      "type": "ScaleTarget",
+      "town": "salt_lake",
+      "good": "whiskey",
+      "factor": 0.8
+     }
+    ],
+    "trackMiles": 0
+   },
+   {
+    "id": "mine_caribou",
+    "name": "カリブーの銀ラッシュ",
+    "date": "1870-04-01",
+    "requires": [],
+    "effects": [
+     {
+      "type": "ScaleTarget",
+      "town": "central_city",
+      "good": "flour",
+      "factor": 0.85
+     },
+     {
+      "type": "ScaleTarget",
+      "town": "central_city",
+      "good": "bacon",
+      "factor": 0.85
+     },
+     {
+      "type": "ScaleTarget",
+      "town": "central_city",
+      "good": "merchandise",
+      "factor": 0.85
+     }
+    ],
+    "trackMiles": 0
+   },
+   {
+    "id": "mine_utahsmelt",
+    "name": "ソルトレイクの南に精錬所が並ぶ",
+    "date": "1870-09-20",
+    "requires": [],
+    "effects": [
+     {
+      "type": "ScaleTarget",
+      "town": "salt_lake",
+      "good": "coal",
+      "factor": 0.6
+     },
+     {
+      "type": "ScaleTarget",
+      "town": "salt_lake",
+      "good": "iron",
+      "factor": 0.8
+     },
+     {
+      "type": "ScaleTarget",
+      "town": "salt_lake",
+      "good": "lumber",
+      "factor": 0.8
+     }
+    ],
+    "trackMiles": 0
+   },
+   {
+    "id": "mine_southpass_decline",
+    "name": "サウスパスの金鉱が衰える",
+    "date": "1871-06-01",
+    "requires": [],
+    "effects": [
+     {
+      "type": "ScaleTarget",
+      "town": "fort_bridger",
+      "good": "flour",
+      "factor": 1.6666666666666667
+     },
+     {
+      "type": "ScaleTarget",
+      "town": "fort_bridger",
+      "good": "bacon",
+      "factor": 1.6666666666666667
+     },
+     {
+      "type": "ScaleTarget",
+      "town": "fort_bridger",
+      "good": "merchandise",
+      "factor": 1.6666666666666667
+     },
+     {
+      "type": "ScaleTarget",
+      "town": "fort_bridger",
+      "good": "whiskey",
+      "factor": 1.6666666666666667
+     },
+     {
+      "type": "ScaleTarget",
+      "town": "salt_lake",
+      "good": "flour",
+      "factor": 1.1111111111111112
      }
     ],
     "trackMiles": 0
