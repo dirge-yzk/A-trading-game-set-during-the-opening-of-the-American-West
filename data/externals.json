@@ -17,7 +17,8 @@
    "mule": 150.0,
    "light_wagon": 90.0,
    "farm_wagon": 100.0,
-   "freight_wagon": 200.0
+   "freight_wagon": 200.0,
+   "iron": 7.0
   }
  },
  {
@@ -31,7 +32,8 @@
    "whiskey": 60.0,
    "merchandise": 35.0,
    "lumber": 25.0,
-   "grain": 2.5
+   "grain": 2.5,
+   "iron": 10.0
   }
  }
 ]

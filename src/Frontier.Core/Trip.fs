@@ -119,7 +119,7 @@ let costs (w: World) (wagon: Rig) (priceAt: string -> float) (path: Path) =
       WaterLb = (path.Legs |> List.fold (fun m l -> max m l.DryDays) 0.0) * float wagon.WaterLbPerDay
       Fixed =
         (qty |> List.sumBy (fun (g, q) -> q * priceAt g))
-        + path.Days * float wagon.UpkeepPerDay
+        + path.Days * (float wagon.UpkeepPerDay + float p.PersonalPerDay)
         + (path.Legs |> List.sumBy (fun l -> if l.Mode = "trail" then l.Miles * l.Roughness * float wagon.WearCostPerMile else 0.0))
         + (path.Legs |> List.sumBy (fun l -> if l.Mode = "rail" then l.Miles else 0.0)) * float w.Modes.Rail.PlayerFreightPerLbMile * float wagon.RailWeightLb
       RailMiles = path.Legs |> List.sumBy (fun l -> if l.Mode = "rail" then l.Miles else 0.0) }

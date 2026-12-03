@@ -226,6 +226,8 @@ type Player =
       Ration: Map<string, float<qty / day>>
       /// 町に泊まる日の費用
       TownStay: TownStay
+      /// 毎日かかる身の回りの費用（服と靴の傷みなど。旅の日も町の日も）
+      PersonalPerDay: float<usd / day>
       /// 人が1日に飲む水
       WaterLbPerDay: float<lb / day>
       /// 編成の例（小さい順。行商人の買い替えの候補）

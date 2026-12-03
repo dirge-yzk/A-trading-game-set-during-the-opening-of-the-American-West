@@ -15,7 +15,7 @@
 ///   Fog        … 戦場の霧。今いる町のその日の値段と、隣の町（道1本でつながる町）の噂だけが入る。
 ///                噂は「距離 / 噂の速さ」日前の値段（乱数は使わない＝古いことが霧）。一度知った値段は覚えているが古くなる。
 ///                計画は知っている値段だけで立てる（知らない町へは仕入れに行かない・売りにも行かない）
-/// 利益の出る旅が無ければ待つ（待つ日も食料と餌の代金がかかる）。次の編成との差額の2倍の所持金があれば、その町の市場で荷馬車と家畜を売り買いして替える。
+/// 旅の見込み（1日あたり）が「町で待つ1日の費用（宿・食事・餌）」より悪ければ待つ。少し損をする旅でも、待つより損が小さければ出る。次の編成との差額の2倍の所持金があれば、その町の市場で荷馬車と家畜を売り買いして替える。
 module Frontier.Core.Sim
 
 open System
@@ -213,11 +213,11 @@ let start (w: World) (cache: Collections.Generic.Dictionary<Config, Analysis.Con
         History = List.replicate 90 steady
         Buffalo = w.Buffalo |> List.map (fun b -> b.Id, Buffalo.equilibriumShare w s.Result.State b * b.Capacity) |> Map.ofList }
 
-/// 町に泊まる1日の費用：食事（旅の食料をその町の値段で × 倍率）＋宿代＋家畜の餌（放牧の分と飼料）。
+/// 町に泊まる1日の費用：食事（旅の食料をその町の値段で × 倍率）＋宿代＋身の回りの費用＋家畜の餌（放牧の分と飼料）。
 let townDayCost (w: World) (rig: Rig) (priceHere: string -> float) =
     let ts = w.Player.TownStay
     let board = w.Player.Ration |> Map.toList |> List.sumBy (fun (g, q) -> float q * priceHere g)
-    board * ts.BoardMultiplier + float ts.LodgingPerDay + float rig.UpkeepPerDay
+    board * ts.BoardMultiplier + float ts.LodgingPerDay + float w.Player.PersonalPerDay + float rig.UpkeepPerDay
     + (rig.GrainPerDay |> Map.toList |> List.sumBy (fun (g, q) -> q * priceHere g))
 
 /// 1ターン（1日）進める。
@@ -305,12 +305,14 @@ let step (w: World) (cache: Collections.Generic.Dictionary<Config, Analysis.Conf
             | None -> float (goodOf w g).BasePrice
         let rig = Rig.ofOutfit w p.Outfit
         let paths = Trip.shortestPaths w cur.Result.State rig p.Town
+        // 待つ日にも宿・食事・餌の代金がかかるので、旅はそれより損が小さければ出る価値がある
+        let waitCost = townDayCost w rig priceHere
         let bestFrom (origin: string) (originPaths: Map<string, Trip.Path>) (budget: float) =
             [ for KeyValue(dest, path) in originPaths do
                   if dest <> origin then
                       for g in w.Goods |> List.filter _.IsCargo do
                           match Trip.planWith w (lookup origin) budget rig origin dest path g with
-                          | Some pl when pl.Quantity > 1e-6 && pl.Profit > 0.0 -> yield pl
+                          | Some pl when pl.Quantity > 1e-6 && pl.Profit > -waitCost * pl.Days -> yield pl
                           | _ -> () ]
             |> List.sortByDescending (fun x -> x.PerDay, x.Dest, x.Good)
             |> List.tryHead
@@ -324,16 +326,15 @@ let step (w: World) (cache: Collections.Generic.Dictionary<Config, Analysis.Conf
                           match bestFrom t tPaths (p.Money - moveCost) with
                           | Some pl ->
                               let perDay = (pl.Profit - moveCost) / (mv.Days + pl.Days)
-                              if perDay > 0.0 then yield perDay, Some(t, mv, moveCost), pl
+                              if perDay > -waitCost then yield perDay, Some(t, mv, moveCost), pl
                           | None -> () ]
         let choice =
             (Option.toList direct @ moves) |> List.sortByDescending (fun (v, _, pl) -> v, pl.Dest, pl.Good) |> List.tryHead
         match choice with
         | None ->
-            // 待つ日も食べて、家畜に餌をやる
-            let cost = townDayCost w rig priceHere
-            p <- { p with Money = p.Money - cost }
-            actions.Add($"{townName w p.Town}で待つ（利益の出る旅が無い・宿・食事・餌 {money cost}）")
+            // 待つ日も宿に泊まって食べ、家畜に餌をやる
+            p <- { p with Money = p.Money - waitCost }
+            actions.Add($"{townName w p.Town}で待つ（待つより得な旅が無い・宿・食事・餌 {money waitCost}）")
         | Some(_, Some(t, mv, moveCost), pl) ->
             let days = max 1 (int (ceil (mv.Days - 1e-9)))
             let empty = { pl with Origin = p.Town; Dest = t; Quantity = 0.0; Days = mv.Days; FixedCost = moveCost; Profit = -moveCost }
