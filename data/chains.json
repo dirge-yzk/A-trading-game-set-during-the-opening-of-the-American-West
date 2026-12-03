@@ -141,7 +141,7 @@
    "startDate": "1865-07-10",
    "minMilesPerDay": 0.5,
    "campBufferDays": 10,
-   "maxMilesPerDay": 1.5,
+   "maxMilesPerDay": 0.88,
    "campDemand": {
     "flour": 10.0,
     "bacon": 3.0,

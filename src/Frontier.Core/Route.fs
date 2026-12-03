@@ -27,6 +27,8 @@ type RoutePlan =
       Buys: Map<string * int, float>
       /// （財, 寄る所）→ 売る量
       Sells: Map<string * int, float>
+      /// （財, 寄る所）→ 買う代金の見積もり（着いて値段が高ければ、この代金に収まる分だけ買う）
+      BuyEst: Map<string * int, float>
       Days: float
       /// 食料を除く旅費（餌・摩耗・身の回り・編成の運賃）
       Fixed: float
@@ -163,7 +165,12 @@ let plan (w: World) (lookup: Trip.CellLookup) (money: float) (rig: Rig) (aboard:
     let freight = Array.fold2 (fun a l m -> a + l * m * rate) 0.0 load railM
     let revenue = Array.sum rev
     let costs = Array.sum cost
-    { Stops = stops; Paths = paths; LegDays = List.ofArray legDays; Buys = toMap buyT; Sells = toMap sellT
+    let buyEst =
+        [ for gi in 0 .. G - 1 do
+              for k in 0 .. n do
+                  if buyT[gi, k] > 1e-9 then yield (goods[gi].Id, k), costAt gi k buyT[gi, k] ]
+        |> Map.ofList
+    { Stops = stops; Paths = paths; LegDays = List.ofArray legDays; Buys = toMap buyT; Sells = toMap sellT; BuyEst = buyEst
       Days = legDays |> Array.sumBy float
       Fixed = fixedAll; Freight = freight; Revenue = revenue; Cost = costs
       Profit = revenue - costs - fixedAll - freight

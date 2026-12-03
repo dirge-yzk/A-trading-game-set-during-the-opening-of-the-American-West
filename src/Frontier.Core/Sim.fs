@@ -302,11 +302,15 @@ let private act (w: World) (s: State) (p0: Player) : Player * Map<string, Map<st
         for KeyValue((g, kk), q) in pl.Buys do
             if kk = k then
                 let costOf q = match cellOf (sCur ()) g here with Some(c, st) -> Trip.buyCost c st q | None -> q * float (goodOf w g).BasePrice
-                // 見積もりより高ければ、買える分だけ買う
+                // 着いてみて見積もりより高ければ、見積もりの代金に収まる分だけ買う（所持金も超えない）。
+                // 食料は旅に要るので、所持金の範囲で予定どおり買う
+                let isFood = Trip.provisionsPerDay w (rig ()) |> List.exists (fun (x, _) -> x = g)
+                let est = Map.tryFind (g, k) pl.BuyEst |> Option.defaultValue infinity
+                let limit = if isFood then max 0.0 p.Money else min (max 0.0 p.Money) (est * 1.05)
                 let q =
-                    if costOf q <= max 0.0 p.Money then q
+                    if costOf q <= limit then q
                     else
-                        let rec bisect lo hi n = if n = 0 then lo else (let m = (lo + hi) / 2.0 in if costOf m <= p.Money then bisect m hi (n - 1) else bisect lo m (n - 1))
+                        let rec bisect lo hi n = if n = 0 then lo else (let m = (lo + hi) / 2.0 in if costOf m <= limit then bisect m hi (n - 1) else bisect lo m (n - 1))
                         bisect 0.0 q 40
                 if q > 1e-9 then
                     let v = costOf q
@@ -330,7 +334,8 @@ let private act (w: World) (s: State) (p0: Player) : Player * Map<string, Map<st
     match p.Trip, p.Route with
     | Some _, _ -> ()
     | None, Some(pl, k) when k < pl.Paths.Length ->
-        // 道筋の途中の寄る所：予定どおり
+        // 道筋の途中の寄る所：予定どおり（値段は見て、知っている値段を新しくする）
+        if s.Knowledge = Fog then p <- observe w (sCur ()) p
         sellAt pl k
         buyAndGo pl k
     | None, route ->
@@ -339,70 +344,102 @@ let private act (w: World) (s: State) (p0: Player) : Player * Map<string, Map<st
         | Some(pl, k) -> sellAt pl k
         | None -> ()
         p <- { p with Route = None }
-        // 編成の買い替え：次の編成との差（足りない荷馬車と家畜を買い、余る物を売る）をこの町の市場で清算する。
-        // 正味の代金の2倍の所持金があれば替える（残りは運転資金）。
-        let outfits = w.Player.Outfits
-        match outfits |> List.tryFindIndex (fun x -> x.Id = p.Outfit.Id) with
-        | Some i when i + 1 < outfits.Length ->
-            let next = outfits[i + 1]
-            let ids = Set.union (p.Outfit.Parts |> Map.keys |> Set.ofSeq) (next.Parts |> Map.keys |> Set.ofSeq)
-            let deals =
-                [ for id in ids do
-                      let n0 = Map.tryFind id p.Outfit.Parts |> Option.defaultValue 0
-                      let n1 = Map.tryFind id next.Parts |> Option.defaultValue 0
-                      if n1 <> n0 then
-                          let q = float (n1 - n0)
-                          match cellOf (sCur ()) id here with
-                          | Some(c, st) when q < 0.0 -> yield Some(id, q, -(Trip.sellRevenue c st -q), st)
-                          | Some(c, st) when st - q >= c.Floor -> yield Some(id, q, Trip.buyCost c st q, st)
-                          | _ -> yield None ]
-            if deals |> List.forall Option.isSome then
-                let deals = deals |> List.choose id
-                let net = deals |> List.sumBy (fun (_, _, v, _) -> v)
-                if p.Money >= 2.0 * net then
-                    for id, q, _, st in deals do
-                        setStock id here (st - q)
-                    let detail =
-                        deals
-                        |> List.map (fun (id, q, v, _) ->
-                            let g = goodOf w id
-                            if q > 0.0 then $"{g.Name} {int q} を買う {money v}" else $"{g.Name} {int -q} を売る {money -v}")
-                        |> String.concat "・"
-                    p <- { p with Money = p.Money - net; Outfit = next }
-                    actions.Add($"{next.Name}に替える（{detail}・正味 {money net}）")
-        | _ -> ()
         if s.Knowledge = Fog then p <- observe w (sCur ()) p
         let cur = { sCur () with Player = p }
         let lookup =
             match s.Knowledge with
             | Fog -> fogLookup cur here
             | Omniscient -> planLookup cur here
-        let rig = rig ()
-        // 待つ日にも宿・食事・餌の代金がかかるので、旅はそれより損が小さければ出る価値がある
-        let waitCost = townDayCost w rig priceHere
-        let pathCache = Collections.Generic.Dictionary<string, Map<string, Trip.Path>>()
-        let shortest t =
-            match pathCache.TryGetValue t with
-            | true, x -> x
-            | _ ->
-                let x = Trip.shortestPaths w cur.Result.State rig t
-                pathCache[t] <- x
-                x
         // 値段を1つも知らない町には寄らない（通り過ぎるのはよい）
         let usable t = w.Goods |> List.exists (fun g -> g.IsCargo && (lookup g.Id t).IsSome)
         let aboard = p.Cargo |> Map.map (fun _ c -> c.Qty)
         // 比べる元：積んでいる物を全部ここで売った売上。道筋の得は、これより良くなる分で測る
         let baseline =
             aboard |> Map.toList |> List.sumBy (fun (g, q) -> match cellOf cur g here with Some(c, st) -> Trip.sellRevenue c st q | None -> 0.0)
-        let plans =
-            if Rig.isUsable rig then
-                Route.routes shortest usable here 3 4
-                |> List.map (fun (stops, paths) -> Route.plan w lookup p.Money rig aboard stops paths)
-                |> List.filter (fun pl -> pl.Feasible && pl.Days > 0.0)
-            else []
-        let score (pl: Route.RoutePlan) = (pl.Profit - baseline) / pl.Days
-        match plans |> List.sortByDescending (fun pl -> score pl, pl.Stops) |> List.tryHead with
-        | Some pl when score pl > -waitCost ->
+        // 待つ日にも宿・食事・餌の代金がかかるので、旅はそれより損が小さければ出る価値がある
+        let waitCostOf rig = townDayCost w rig priceHere
+        // その編成と所持金での一番良い道筋と、その1日あたりの見込み
+        let bestPlan (rig: Rig) (money: float) =
+            let waitCost = waitCostOf rig
+            let fast = Collections.Generic.Dictionary<string, Map<string, Trip.Path>>()
+            let slow = Collections.Generic.Dictionary<string, Map<string, Trip.Path>>()
+            let get (d: Collections.Generic.Dictionary<_, _>) trailOnly t =
+                match d.TryGetValue t with
+                | true, x -> x
+                | _ ->
+                    let x = Trip.shortestPathsBy trailOnly w cur.Result.State rig t
+                    d[t] <- x
+                    x
+            // 町どうしの道は、鉄道を使う道と陸路だけの道のうち「旅費 ＋ 日数 × 待つ1日の費用」の小さい方
+            // （鉄道は編成ごと貨車に載せるので、大きな編成ほど運賃が高い）
+            let legValue (path: Trip.Path) =
+                let c = Trip.costs w rig priceHere path
+                c.Fixed - c.FoodCost + path.Days * waitCost
+            let shortest t =
+                let a = get fast false t
+                let b = get slow true t
+                a |> Map.map (fun dest pa ->
+                    match Map.tryFind dest b with
+                    | Some pb when legValue pb < legValue pa -> pb
+                    | _ -> pa)
+            let plans =
+                if Rig.isUsable rig then
+                    Route.routes shortest usable here 3 4
+                    |> List.map (fun (stops, paths) -> Route.plan w lookup money rig aboard stops paths)
+                    |> List.filter (fun pl -> pl.Feasible && pl.Days > 0.0)
+                else []
+            plans
+            |> List.map (fun pl -> pl, (pl.Profit - baseline) / pl.Days)
+            |> List.sortByDescending (fun (pl, v) -> v, pl.Stops)
+            |> List.tryHead
+        let current = bestPlan (rig ()) p.Money
+        // 編成の買い替え：次の編成との差（足りない荷馬車と家畜を買い、余る物を売る）をこの町の市場で清算する。
+        // 正味の代金の2倍の所持金があり、替えた後の一番良い道筋の1日あたりの見込みが今より良ければ替える。
+        let outfits = w.Player.Outfits
+        let upgraded =
+            match outfits |> List.tryFindIndex (fun x -> x.Id = p.Outfit.Id) with
+            | Some i when i + 1 < outfits.Length ->
+                let next = outfits[i + 1]
+                let ids = Set.union (p.Outfit.Parts |> Map.keys |> Set.ofSeq) (next.Parts |> Map.keys |> Set.ofSeq)
+                let deals =
+                    [ for id in ids do
+                          let n0 = Map.tryFind id p.Outfit.Parts |> Option.defaultValue 0
+                          let n1 = Map.tryFind id next.Parts |> Option.defaultValue 0
+                          if n1 <> n0 then
+                              let q = float (n1 - n0)
+                              match cellOf (sCur ()) id here with
+                              | Some(c, st) when q < 0.0 -> yield Some(id, q, -(Trip.sellRevenue c st -q), st)
+                              | Some(c, st) when st - q >= c.Floor -> yield Some(id, q, Trip.buyCost c st q, st)
+                              | _ -> yield None ]
+                if deals |> List.forall Option.isSome then
+                    let deals = deals |> List.choose id
+                    let net = deals |> List.sumBy (fun (_, _, v, _) -> v)
+                    let nextRig = Rig.ofOutfit w next
+                    let better =
+                        p.Money >= 2.0 * net
+                        && (match bestPlan nextRig (p.Money - net), current with
+                            | Some(_, vn), Some(_, vc) -> vn > vc
+                            | Some _, None -> true
+                            | None, _ -> false)
+                    if better then
+                        for id, q, _, st in deals do
+                            setStock id here (st - q)
+                        let detail =
+                            deals
+                            |> List.map (fun (id, q, v, _) ->
+                                let g = goodOf w id
+                                if q > 0.0 then $"{g.Name} {int q} を買う {money v}" else $"{g.Name} {int -q} を売る {money -v}")
+                            |> String.concat "・"
+                        p <- { p with Money = p.Money - net; Outfit = next }
+                        actions.Add($"{next.Name}に替える（{detail}・正味 {money net}）")
+                    better
+                else false
+            | _ -> false
+        let rig = rig ()
+        let waitCost = waitCostOf rig
+        let chosen = if upgraded then bestPlan rig p.Money else current
+        match chosen with
+        | Some(pl, perDay) when perDay > -waitCost ->
             let ahead =
                 [ for k in 1 .. pl.Paths.Length do
                       let part (m: Map<string * int, float>) verb =
@@ -412,7 +449,7 @@ let private act (w: World) (s: State) (p0: Player) : Player * Map<string, Map<st
                       let what = part pl.Sells "売る" @ part pl.Buys "買う"
                       yield townName w pl.Stops[k] + (if what.IsEmpty then "" else "で" + String.concat "、" what) ]
                 |> String.concat " → "
-            actions.Add($"道筋を決める：{ahead}（{fmt pl.Days} 日・見込みの利益 {money (pl.Profit - baseline)}・1日あたり {money (score pl)}）")
+            actions.Add($"道筋を決める：{ahead}（{fmt pl.Days} 日・見込みの利益 {money (pl.Profit - baseline)}・1日あたり {money perDay}）")
             sellAt pl 0
             buyAndGo pl 0
         | _ ->
@@ -424,7 +461,7 @@ let private act (w: World) (s: State) (p0: Player) : Player * Map<string, Map<st
                       if q > 1e-6 && (cellOf cur g here).IsSome then yield (g, 0), q ]
                 |> Map.ofList
             if not sells.IsEmpty then
-                sellAt { Stops = [ here ]; Paths = []; LegDays = []; Buys = Map.empty; Sells = sells; Days = 0.0; Fixed = 0.0
+                sellAt { Stops = [ here ]; Paths = []; LegDays = []; Buys = Map.empty; Sells = sells; BuyEst = Map.empty; Days = 0.0; Fixed = 0.0
                          Freight = 0.0; Revenue = 0.0; Cost = 0.0; Profit = 0.0; Feasible = true } 0
             // 待つ日も宿に泊まって食べ、家畜に餌をやる
             p <- { p with Money = p.Money - waitCost }

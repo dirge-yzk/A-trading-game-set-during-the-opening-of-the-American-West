@@ -1,7 +1,7 @@
 /// 行商人の旅の損得。全て式で出す（シミュレーションしない）。
 ///
 /// 1回の旅の利益 = 売上 − 仕入れ − 鉄道の運賃 − 固定費
-///   売上・仕入れ：「今の値段」と「売り買いした後の値段」の平均で、全部の量を清算する。
+///   売上・仕入れ：自分の売買で値段が動く分を積分で入れる（1単位ずつ値段が動く分を足し合わせる。売るほど値が下がり、買うほど値が上がる）。
 ///                 1種類を大量に買い付け・卸すほど1単位あたりが不利になる
 ///   固定費：食料とラバの飼料（出発地の値段）＋放牧・干し草の餌代＋摩耗の修理費＋鉄道に編成（荷馬車と家畜）を乗せる運賃
 ///   積める量：編成の積める重さ − 食料と飼料の重さ − 一番長い乾いた区間を越える水の重さ
@@ -38,10 +38,12 @@ type Plan =
       Profit: float }
     member p.PerDay = if p.Days > 0.0 then p.Profit / p.Days else 0.0
 
-let private legsFrom (w: World) (st: State) (wagon: Rig) =
+/// trailOnly：鉄道が開いた区間でも、荷馬車で陸路（線路沿いの道）を行く
+let private legsFrom (w: World) (st: State) (wagon: Rig) (trailOnly: bool) =
     [ for r in w.Routes do
           if st.Towns.Contains r.A && st.Towns.Contains r.B then
-              match Market.activeLeg st r with
+              let active = if trailOnly then r.Trail |> Option.map (fun l -> "trail", l) else Market.activeLeg st r
+              match active with
               | Some(mode, leg) ->
                   let speed =
                       match mode, w.Modes.Rail.PlayerMilesPerDay with
@@ -56,9 +58,9 @@ let private legsFrom (w: World) (st: State) (wagon: Rig) =
                   yield mk r.B r.A
               | None -> () ]
 
-/// 出発地から各町への最短（日数）の道（ダイクストラ法）。
-let shortestPaths (w: World) (st: State) (wagon: Rig) (origin: string) : Map<string, Path> =
-    let legs = legsFrom w st wagon |> List.groupBy _.From |> Map.ofList
+/// 出発地から各町への最短（日数）の道（ダイクストラ法）。trailOnly なら陸路だけを通る。
+let shortestPathsBy (trailOnly: bool) (w: World) (st: State) (wagon: Rig) (origin: string) : Map<string, Path> =
+    let legs = legsFrom w st wagon trailOnly |> List.groupBy _.From |> Map.ofList
     let rec go (frontier: Set<float * string>) (best: Map<string, Path>) =
         if frontier.IsEmpty then best
         else
@@ -79,16 +81,20 @@ let shortestPaths (w: World) (st: State) (wagon: Rig) (origin: string) : Map<str
                 go frontier best
     go (Set.singleton (0.0, origin)) (Map.ofList [ origin, { Legs = []; Days = 0.0 } ])
 
-/// 在庫 s の町で q 単位買う代金：（今の値段 ＋ 買った後の値段）/ 2 × q。
-let buyCost (c: Market.Cell) (s: float) (q: float) =
-    if q <= 0.0 then 0.0 else q * (Market.priceAt c s + Market.priceAt c (s - q)) / 2.0
-/// 在庫 s の町で q 単位売る売上：（今の値段 ＋ 売った後の値段）/ 2 × q。
-/// 1単位あたりは今の値段の半分より下がらないので、売上は売る量とともに増え続ける。
-let sellRevenue (c: Market.Cell) (s: float) (q: float) =
-    if q <= 0.0 then 0.0 else q * (Market.priceAt c s + Market.priceAt c (s + q)) / 2.0
+/// 出発地から各町への最短（日数）の道。鉄道が開いた区間は鉄道。
+let shortestPaths (w: World) (st: State) (wagon: Rig) (origin: string) : Map<string, Path> = shortestPathsBy false w st wagon origin
 
-/// 関数の最大を探す：40 等分で一番良い所を見つけ、その前後を黄金分割で詰める。
-/// （売上は売る量が多いと凸になるので、山が1つとは限らない）
+/// 価格 P·(R/S)^ε の原始関数。
+let private antiderivative (c: Market.Cell) (s: float) =
+    if abs (c.Eps - 1.0) < 1e-12 then c.P0 * c.Ref * log s
+    else c.P0 * (c.Ref ** c.Eps) * (s ** (1.0 - c.Eps)) / (1.0 - c.Eps)
+
+/// 在庫 s の町で q 単位買う代金（1単位ずつ値段が上がる分を足し合わせる）。
+let buyCost (c: Market.Cell) (s: float) (q: float) = if q <= 0.0 then 0.0 else antiderivative c s - antiderivative c (s - q)
+/// 在庫 s の町で q 単位売る売上（1単位ずつ値段が下がる分を足し合わせる）。弾力 ε > 1 の財では、どれだけ売っても売上に上限がある。
+let sellRevenue (c: Market.Cell) (s: float) (q: float) = if q <= 0.0 then 0.0 else antiderivative c (s + q) - antiderivative c s
+
+/// 関数の最大を探す：40 等分で一番良い所を見つけ、その前後を黄金分割で詰める（利益は凹なので黄金分割だけでも足りるが、念のため）。
 let private maximize (f: float -> float) (lo: float) (hi: float) =
     if hi <= lo then lo
     else

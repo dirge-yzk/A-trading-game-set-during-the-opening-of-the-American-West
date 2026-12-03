@@ -124,17 +124,18 @@ let ``鉄道の完成の保証された幅に史実の完成日が入る`` () =
         | None -> ()
 
 [<Fact>]
-let ``売買は今の値段と後の値段の平均で清算する：まとめて買うほど1単位あたりが高い`` () =
+let ``売買の積分は数値積分と一致する`` () =
     let _, r = all.Value.Head
     for KeyValue(_, gr) in r.Goods do
         for c in gr.System.Cells do
             let s = c.Ref
             let q = 0.3 * (s - c.Floor)
-            Assert.Equal(q * (Market.priceAt c s + Market.priceAt c (s - q)) / 2.0, Trip.buyCost c s q, 9)
-            Assert.Equal(q * (Market.priceAt c s + Market.priceAt c (s + q)) / 2.0, Trip.sellRevenue c s q, 9)
-            // 1単位あたり：多く買うほど高く、多く売るほど安い
-            Assert.True(Trip.buyCost c s q / q > Trip.buyCost c s (q / 2.0) / (q / 2.0))
-            Assert.True(Trip.sellRevenue c s q / q < Trip.sellRevenue c s (q / 2.0) / (q / 2.0))
+            let n = 10000
+            let h = q / float n
+            let numeric = [ 0 .. n - 1 ] |> List.sumBy (fun i -> Market.priceAt c (s - (float i + 0.5) * h) * h)
+            Assert.Equal(1.0, Trip.buyCost c s q / numeric, 6)
+            let numericSell = [ 0 .. n - 1 ] |> List.sumBy (fun i -> Market.priceAt c (s + (float i + 0.5) * h) * h)
+            Assert.Equal(1.0, Trip.sellRevenue c s q / numericSell, 6)
 
 [<Fact>]
 let ``扱う町は流れでつながる：扱わない町を挟んでも孤立しない`` () =
