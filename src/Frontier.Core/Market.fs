@@ -79,6 +79,13 @@ let activeLeg (st: State) (r: Route) : (string * Leg) option =
     | _, Some l -> Some("trail", l)
     | _ -> None
 
+/// 町のその財の市場。一覧に無くても、日用品なら既定の自給の度合いで市場がある。
+let marketOf (g: Good) (t: Town) : MarketSpec option =
+    match t.Markets |> List.tryFind (fun m -> m.Good = g.Id), g.Staple with
+    | Some m, _ -> Some m
+    | None, Some sp -> Some { Good = g.Id; Supply = sp.DefaultSupply; LocalPrice = None }
+    | None, None -> None
+
 let modeParams (w: World) (mode: string) = if mode = "rail" then w.Modes.Rail else w.Modes.Trail
 
 let build (w: World) (st: State) (g: Good) (subSteps: int) : System =
@@ -86,7 +93,7 @@ let build (w: World) (st: State) (g: Good) (subSteps: int) : System =
     let markets =
         [ for t in w.Towns do
               if st.Towns.Contains t.Id then
-                  match t.Markets |> List.tryFind (fun m -> m.Good = g.Id) with
+                  match marketOf g t with
                   | Some m -> yield t.Id, m
                   | None -> () ]
         |> Map.ofList

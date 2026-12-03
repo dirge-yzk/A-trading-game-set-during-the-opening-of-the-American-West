@@ -80,11 +80,9 @@ let pairs (ps: Profile list) : Pair list =
               yield { A = ps[i].Town; B = ps[j].Town; Distance = distance ps[i] ps[j] } ]
     |> List.sortBy _.Distance
 
-/// 設計の警告：似すぎた町の組と、名物の無い町。
+/// 設計の警告：似すぎた町の組（名物は全ての町に要るわけではないので、名物の無い町は警告にしない）。
 let warnings (w: World) (ps: Profile list) : string list =
     let name id = w.Towns |> List.find (fun t -> t.Id = id) |> _.Name
     [ for p in pairs ps do
           if p.Distance < similarThreshold then
-              yield $"{name p.A}と{name p.B}が似すぎ（距離 {p.Distance:F3} < {similarThreshold}）"
-      for p in ps do
-          if p.Specialties.IsEmpty then yield $"{name p.Town}に名物が無い" ]
+              yield $"{name p.A}と{name p.B}が似すぎ（距離 {p.Distance:F3} < {similarThreshold}）" ]

@@ -1,4 +1,5 @@
-// 財。値段は 1865 年のドル。出典と「仮」の区別は docs/data-sources.md。
+// 財。staple（日用品）は全ての町に市場がある（町の一覧に無ければ defaultSupply＝外から入ってくる程度で、余剰は少ない）。staple の無い財は、一覧に挙げた町だけが扱う。
+// 値段は 1865 年のドル。出典と「仮」の区別は docs/data-sources.md。
 [
  {
   "id": "flour",
@@ -10,6 +11,7 @@
   "elasticity": 1.5,
   "recoveryPerDay": 0.01,
   "floorShare": 0.4,
+  "staple": { "defaultSupply": 0.5 },
   "note": "基準価格はデンバーの平時 $5–6/100lb（1861）。床 0.4・ε1.5 で上限は約 4 倍＝1864 年秋の $24 と同じ桁"
  },
  {
@@ -22,6 +24,7 @@
   "elasticity": 1.3,
   "recoveryPerDay": 0.01,
   "floorShare": 0.4,
+  "staple": { "defaultSupply": 0.5 },
   "note": "仮"
  },
  {
@@ -34,6 +37,7 @@
   "elasticity": 1.0,
   "recoveryPerDay": 0.007,
   "floorShare": 0.4,
+  "staple": { "defaultSupply": 0.5 },
   "note": "仮。ユタで 80¢/lb の記録（年は不明・信頼度低）"
  },
  {
@@ -46,6 +50,7 @@
   "elasticity": 1.0,
   "recoveryPerDay": 0.007,
   "floorShare": 0.4,
+  "staple": { "defaultSupply": 0.5 },
   "note": "仮。ユタで 50¢/lb の記録（年は不明・信頼度低）"
  },
  {
@@ -58,6 +63,7 @@
   "elasticity": 1.5,
   "recoveryPerDay": 0.007,
   "floorShare": 0.4,
+  "staple": { "defaultSupply": 0.5 },
   "note": "仮。デンバーで 1865 年春に $100/樽（危機の値）"
  },
  {
@@ -70,6 +76,7 @@
   "elasticity": 0.8,
   "recoveryPerDay": 0.01,
   "floorShare": 0.4,
+  "staple": { "defaultSupply": 0.5 },
   "note": "仮"
  },
  {
@@ -82,6 +89,7 @@
   "elasticity": 0.8,
   "recoveryPerDay": 0.007,
   "floorShare": 0.4,
+  "staple": { "defaultSupply": 0.5 },
   "note": "仮"
  },
  {
@@ -94,6 +102,7 @@
   "elasticity": 0.8,
   "recoveryPerDay": 0.007,
   "floorShare": 0.4,
+  "staple": { "defaultSupply": 0.5 },
   "note": "仮"
  },
  {
@@ -106,6 +115,7 @@
   "elasticity": 1.0,
   "recoveryPerDay": 0.007,
   "floorShare": 0.4,
+  "staple": { "defaultSupply": 0.5 },
   "note": "推定。1830年代の東部で $4–4.75/枚、それに戦時の物価高を見込んだ。1871 年からの皮革狩りの皮とは本来別の品だが、試作では1つにまとめる"
  },
  {
@@ -118,6 +128,7 @@
   "elasticity": 1.5,
   "recoveryPerDay": 0.007,
   "floorShare": 0.4,
+  "staple": { "defaultSupply": 0.5 },
   "note": "薪と製材を1つにまとめた。デンバーの薪 約 $20/cord に対しセジウィック砦（ジュールスバーグ）$105/cord（1865–67・中）、シャイアンの製材 $100–120/1,000 ft（1867・低〜中）、UP 沿線 $40–60（約 1870・低）。床 0.4・ε1.5 で上限は基準の約 4 倍。重いので陸路では遠くへ運べず、鉄道で差が縮む"
  },
  {
@@ -130,6 +141,7 @@
   "elasticity": 1.5,
   "recoveryPerDay": 0.01,
   "floorShare": 0.4,
+  "staple": { "defaultSupply": 0.5 },
   "note": "トウモロコシと燕麦。全米 $0.62–0.78/bu（56 lb）＝約 $1.2/100 lb、セジウィック砦 約 $7/bu＝約 $12.5/100 lb（中）。床 0.4・ε1.5 で上限 約 $11.9。ラバが食べる（牛は草で足りる）"
  }
 ]

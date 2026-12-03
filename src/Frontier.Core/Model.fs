@@ -12,6 +12,10 @@ type GrainNeed =
     { Good: string
       QtyPerDay: float<qty / day> }
 
+type StapleSpec =
+    { /// 町が一覧に挙げていないときの自給の度合い
+      DefaultSupply: float }
+
 /// 荷馬車を引く家畜としての性質（牛・ラバなど）。家畜は自分で歩くので、積荷の容量は使わない。
 type DraftSpec =
     { /// 1頭で引ける総重量（荷馬車の自重 + 積荷）
@@ -49,6 +53,9 @@ type Good =
       RecoveryPerDay: float</day>
       /// 在庫の床 = 基準在庫 × この割合（床があるので価格の傾きに上限がつく。価格の上限 = 基準価格 × (1/床の割合)^ε）
       FloorShare: float
+      /// 日用品なら、全ての町に市場がある（一覧に無い町は既定の自給の度合い＝外から入ってくる程度で、余剰は少ない）。
+      /// None の財は、一覧に挙げた町だけが扱う（挙げていない町は売りも買いもしない）
+      Staple: StapleSpec option
       /// 家畜なら、その性質（このとき WeightLb は輸送費の換算の重さ＝追って歩かせる費用や家畜車の運賃に使う）
       Draft: DraftSpec option
       /// 荷馬車なら、その性質（このとき WeightLb は鉄道で運ぶときの重さ）

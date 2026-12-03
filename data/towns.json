@@ -1,4 +1,4 @@
-// 町。人口と座標の出典は docs/research/up-corridor-1865-1870.md（座標は未検証）。品揃えと supply（自給の度合い：1 より大きければ作る町）の根拠は docs/research/outfits-and-town-character.md の §4（値は仮）。扱わない財は市場が無い（売り買いできない）。supply は床の割合 0.4 より上にしておく。
+// 町。人口と座標の出典は docs/research/up-corridor-1865-1870.md（座標は未検証）。品揃えと supply（自給の度合い：1 より大きければ作る町）の根拠は docs/research/outfits-and-town-character.md の §4（値は仮）。日用品（goods.json の staple）は一覧に無くても市場がある（既定の自給の度合い）。一覧に挙げるのは、それと違う物と、日用品でない財（家畜・荷馬車）を扱う町だけ。supply は床の割合 0.4 より上にしておく。
 [
  {
   "id": "omaha",
@@ -39,10 +39,6 @@
    {
     "good": "cloth",
     "supply": 1.0
-   },
-   {
-    "good": "robes",
-    "supply": 0.5
    },
    {
     "good": "lumber",
@@ -108,14 +104,6 @@
     "supply": 1.2
    },
    {
-    "good": "lumber",
-    "supply": 0.5
-   },
-   {
-    "good": "grain",
-    "supply": 0.5
-   },
-   {
     "good": "ox",
     "supply": 0.6
    },
@@ -151,10 +139,6 @@
     "supply": 0.6
    },
    {
-    "good": "salt",
-    "supply": 0.5
-   },
-   {
     "good": "whiskey",
     "supply": 0.7
    },
@@ -163,20 +147,12 @@
     "supply": 0.6
    },
    {
-    "good": "cloth",
-    "supply": 0.5
-   },
-   {
     "good": "robes",
     "supply": 1.0
    },
    {
     "good": "lumber",
     "supply": 1.2
-   },
-   {
-    "good": "grain",
-    "supply": 0.5
    },
    {
     "good": "ox",
@@ -198,28 +174,12 @@
   "population": 300,
   "markets": [
    {
-    "good": "flour",
-    "supply": 0.5
-   },
-   {
-    "good": "bacon",
-    "supply": 0.5
-   },
-   {
     "good": "whiskey",
     "supply": 0.8
    },
    {
     "good": "robes",
     "supply": 1.0
-   },
-   {
-    "good": "lumber",
-    "supply": 0.5
-   },
-   {
-    "good": "grain",
-    "supply": 0.5
    },
    {
     "good": "ox",
@@ -251,10 +211,6 @@
    {
     "good": "sugar",
     "supply": 0.6
-   },
-   {
-    "good": "salt",
-    "supply": 0.5
    },
    {
     "good": "whiskey",
@@ -312,44 +268,8 @@
   "population": 1200,
   "markets": [
    {
-    "good": "flour",
-    "supply": 0.5
-   },
-   {
-    "good": "bacon",
-    "supply": 0.5
-   },
-   {
-    "good": "coffee",
-    "supply": 0.5
-   },
-   {
-    "good": "sugar",
-    "supply": 0.5
-   },
-   {
-    "good": "salt",
-    "supply": 0.5
-   },
-   {
-    "good": "whiskey",
-    "supply": 0.5
-   },
-   {
-    "good": "tools",
-    "supply": 0.5
-   },
-   {
-    "good": "cloth",
-    "supply": 0.5
-   },
-   {
     "good": "lumber",
     "supply": 2.0
-   },
-   {
-    "good": "grain",
-    "supply": 0.5
    },
    {
     "good": "mule",
@@ -403,10 +323,6 @@
     "supply": 0.6
    },
    {
-    "good": "lumber",
-    "supply": 0.5
-   },
-   {
     "good": "grain",
     "supply": 0.6
    },
@@ -438,30 +354,6 @@
   "population": 400,
   "markets": [
    {
-    "good": "flour",
-    "supply": 0.5
-   },
-   {
-    "good": "bacon",
-    "supply": 0.5
-   },
-   {
-    "good": "coffee",
-    "supply": 0.5
-   },
-   {
-    "good": "sugar",
-    "supply": 0.5
-   },
-   {
-    "good": "whiskey",
-    "supply": 0.5
-   },
-   {
-    "good": "tools",
-    "supply": 0.5
-   },
-   {
     "good": "cloth",
     "supply": 0.6
    },
@@ -472,10 +364,6 @@
    {
     "good": "lumber",
     "supply": 0.8
-   },
-   {
-    "good": "grain",
-    "supply": 0.5
    },
    {
     "good": "mule",
@@ -493,22 +381,6 @@
   "population": 1500,
   "markets": [
    {
-    "good": "flour",
-    "supply": 0.5
-   },
-   {
-    "good": "bacon",
-    "supply": 0.5
-   },
-   {
-    "good": "coffee",
-    "supply": 0.5
-   },
-   {
-    "good": "sugar",
-    "supply": 0.5
-   },
-   {
     "good": "whiskey",
     "supply": 0.6
    },
@@ -517,16 +389,8 @@
     "supply": 0.6
    },
    {
-    "good": "cloth",
-    "supply": 0.5
-   },
-   {
     "good": "lumber",
     "supply": 2.5
-   },
-   {
-    "good": "grain",
-    "supply": 0.5
    },
    {
     "good": "ox",
@@ -548,36 +412,12 @@
   "population": 500,
   "markets": [
    {
-    "good": "flour",
-    "supply": 0.5
-   },
-   {
-    "good": "bacon",
-    "supply": 0.5
-   },
-   {
-    "good": "coffee",
-    "supply": 0.5
-   },
-   {
-    "good": "sugar",
-    "supply": 0.5
-   },
-   {
     "good": "whiskey",
     "supply": 0.6
    },
    {
-    "good": "tools",
-    "supply": 0.5
-   },
-   {
     "good": "lumber",
     "supply": 0.7
-   },
-   {
-    "good": "grain",
-    "supply": 0.5
    }
   ],
   "note": "1868 年の UP の町。人口は仮"
@@ -597,26 +437,6 @@
    {
     "good": "bacon",
     "supply": 0.6
-   },
-   {
-    "good": "coffee",
-    "supply": 0.5
-   },
-   {
-    "good": "sugar",
-    "supply": 0.5
-   },
-   {
-    "good": "whiskey",
-    "supply": 0.5
-   },
-   {
-    "good": "tools",
-    "supply": 0.5
-   },
-   {
-    "good": "cloth",
-    "supply": 0.5
    },
    {
     "good": "robes",
@@ -666,24 +486,12 @@
     "supply": 1.0
    },
    {
-    "good": "coffee",
-    "supply": 0.5
-   },
-   {
-    "good": "sugar",
-    "supply": 0.5
-   },
-   {
     "good": "salt",
     "supply": 3.0
    },
    {
     "good": "whiskey",
     "supply": 1.0
-   },
-   {
-    "good": "tools",
-    "supply": 0.5
    },
    {
     "good": "cloth",
@@ -737,24 +545,12 @@
     "supply": 1.0
    },
    {
-    "good": "coffee",
-    "supply": 0.5
-   },
-   {
-    "good": "sugar",
-    "supply": 0.5
-   },
-   {
     "good": "salt",
     "supply": 1.0
    },
    {
     "good": "whiskey",
     "supply": 0.6
-   },
-   {
-    "good": "tools",
-    "supply": 0.5
    },
    {
     "good": "lumber",

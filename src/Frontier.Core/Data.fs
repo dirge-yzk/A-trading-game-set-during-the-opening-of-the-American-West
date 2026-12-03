@@ -56,6 +56,10 @@ let validate (w: World) : string list =
           if g.Elasticity <= 0.0 then yield $"財 {g.Id} の弾力性が正でない"
           if g.RecoveryPerDay <= 0.0</day> || g.RecoveryPerDay > 1.0</day> then yield $"財 {g.Id} の回復の速さが (0,1] の外"
           if g.FloorShare <= 0.0 || g.FloorShare >= 1.0 then yield $"財 {g.Id} の床の割合が (0,1) の外"
+          match g.Staple with
+          | Some sp when sp.DefaultSupply <= g.FloorShare ->
+              yield $"日用品 {g.Id} の既定の自給の度合い {sp.DefaultSupply} が床の割合以下（交易が足りないと値段が上限に張り付く）"
+          | _ -> ()
       for c in w.Chains do
           for ev in c.Events do
               for r in ev.Requires do
