@@ -1,7 +1,8 @@
 /// 行商人の旅の損得。全て式で出す（シミュレーションしない）。
 ///
 /// 1回の旅の利益 = 売上 − 仕入れ − 鉄道の運賃 − 固定費
-///   売上・仕入れ：自分の売買で値段が動く分を積分で入れる（売るほど値が下がり、買うほど値が上がる）
+///   売上・仕入れ：まとめて売り買いした後の値段で、全部の量を清算する（売った後の安い値で全部を売り、買った後の高い値で全部を買う）。
+///                 1種類を大量に買い付け・卸すほど損が大きい
 ///   固定費：食料とラバの飼料（出発地の値段）＋放牧・干し草の餌代＋摩耗の修理費＋鉄道に編成（荷馬車と家畜）を乗せる運賃
 ///   積める量：編成の積める重さ − 食料と飼料の重さ − 一番長い乾いた区間を越える水の重さ
 /// 野盗・武器と弾薬・隊商は後回し（docs/design.md の「保留」）。
@@ -78,17 +79,14 @@ let shortestPaths (w: World) (st: State) (wagon: Rig) (origin: string) : Map<str
                 go frontier best
     go (Set.singleton (0.0, origin)) (Map.ofList [ origin, { Legs = []; Days = 0.0 } ])
 
-/// 価格 P·(R/S)^ε の原始関数。
-let private antiderivative (c: Market.Cell) (s: float) =
-    if abs (c.Eps - 1.0) < 1e-12 then c.P0 * c.Ref * log s
-    else c.P0 * (c.Ref ** c.Eps) * (s ** (1.0 - c.Eps)) / (1.0 - c.Eps)
+/// 在庫 s の町で q 単位買う代金：買った後の値段 × q。
+let buyCost (c: Market.Cell) (s: float) (q: float) = if q <= 0.0 then 0.0 else q * Market.priceAt c (s - q)
+/// 在庫 s の町で q 単位売る売上：売った後の値段 × q。
+/// 弾力 ε > 1 の財では、在庫の 1/(ε−1) 倍より多く売ると売上そのものが減る。
+let sellRevenue (c: Market.Cell) (s: float) (q: float) = if q <= 0.0 then 0.0 else q * Market.priceAt c (s + q)
 
-/// 在庫 s の町で q 単位買う代金。
-let buyCost (c: Market.Cell) (s: float) (q: float) = antiderivative c s - antiderivative c (s - q)
-/// 在庫 s の町で q 単位売る売上。
-let sellRevenue (c: Market.Cell) (s: float) (q: float) = antiderivative c (s + q) - antiderivative c s
-
-/// 凹関数の最大を黄金分割で探す。
+/// 山が1つの関数の最大を黄金分割で探す。
+/// 利益 = 売上 − 仕入れ − 運賃 − 固定費 は、仕入れが凸、売上が q ≤ 4s/(ε−1) で凹・q ≥ s/(ε−1) で減るので、山は1つ。
 let private maximize (f: float -> float) (lo: float) (hi: float) =
     if hi <= lo then lo
     else
