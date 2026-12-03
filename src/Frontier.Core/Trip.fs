@@ -120,17 +120,27 @@ let costs (w: World) (wagon: WagonTier) (foodPrice: float) (path: Path) =
         + (path.Legs |> List.sumBy (fun l -> if l.Mode = "trail" then l.Miles * l.Roughness * float wagon.WearCostPerMile else 0.0))
       RailMiles = path.Legs |> List.sumBy (fun l -> if l.Mode = "rail" then l.Miles else 0.0) }
 
-/// 1つの道と1つの財についての最良の旅。
-let plan (w: World) (r: Analysis.ConfigResult) (wagon: WagonTier) (origin: string) (dest: string) (path: Path) (good: Good) : Plan option =
-    match Analysis.cell r good.Id origin, Analysis.cell r good.Id dest, Analysis.price r w.Player.FoodGood origin with
-    | Some(co, so), Some(cd, sd), Some foodPrice ->
+/// 町と財から（その市場、今の在庫）を引く関数。平衡の在庫でも、その日の在庫でもよい。
+type CellLookup = string -> string -> (Market.Cell * float) option
+
+/// 1つの道と1つの財についての最良の旅（在庫は cellOf から読む）。所持金 budget を超えて仕入れない。
+let planWith (w: World) (cellOf: CellLookup) (budget: float) (wagon: WagonTier) (origin: string) (dest: string) (path: Path) (good: Good) : Plan option =
+    match cellOf good.Id origin, cellOf good.Id dest, cellOf w.Player.FoodGood origin with
+    | Some(co, so), Some(cd, sd), Some(cf, sf) ->
+        let foodPrice = Market.priceAt cf sf
         let c = costs w wagon foodPrice path
         let capLb = float wagon.CapacityLb - c.FoodLb - c.WaterLb
-        let qMax = max 0.0 (min (capLb / float good.WeightLb) (so - co.Floor))
-        let profit q =
-            sellRevenue cd sd q - buyCost co so q
-            - c.RailMiles * float w.Modes.Rail.PlayerFreightPerLbMile * q * float good.WeightLb
-            - c.Fixed
+        let freight q = c.RailMiles * float w.Modes.Rail.PlayerFreightPerLbMile * q * float good.WeightLb
+        let qCap = max 0.0 (min (capLb / float good.WeightLb) (so - co.Floor))
+        // 所持金で買える量（仕入れ＋運賃＋固定費が予算以内）を二分法で出す
+        let affordable q = buyCost co so q + freight q + c.Fixed <= budget
+        let qMax =
+            if affordable qCap then qCap
+            elif not (affordable 0.0) then 0.0
+            else
+                let rec bisect lo hi n = if n = 0 then lo else (let m = (lo + hi) / 2.0 in if affordable m then bisect m hi (n - 1) else bisect lo m (n - 1))
+                bisect 0.0 qCap 60
+        let profit q = sellRevenue cd sd q - buyCost co so q - freight q - c.Fixed
         let q = maximize profit 0.0 qMax
         Some
             { Origin = origin; Dest = dest; Good = good.Id; Wagon = wagon
@@ -139,6 +149,10 @@ let plan (w: World) (r: Analysis.ConfigResult) (wagon: WagonTier) (origin: strin
               SellAvg = (if q > 0.0 then sellRevenue cd sd q / q else 0.0)
               Days = path.Days; WaterLb = c.WaterLb; FixedCost = c.Fixed; Profit = profit q }
     | _ -> None
+
+/// 平衡の在庫での最良の旅（所持金の制約なし）。
+let plan (w: World) (r: Analysis.ConfigResult) (wagon: WagonTier) (origin: string) (dest: string) (path: Path) (good: Good) : Plan option =
+    planWith w (Analysis.cell r) infinity wagon origin dest path good
 
 /// その形での全ての旅の候補（町の組 × 財）。
 let allPlans (w: World) (r: Analysis.ConfigResult) (wagon: WagonTier) : Plan list =

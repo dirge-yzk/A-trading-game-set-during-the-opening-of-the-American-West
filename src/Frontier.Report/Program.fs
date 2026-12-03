@@ -143,18 +143,90 @@ let historyReport (w: World) (start: DateOnly) (path: (DateOnly * Event option *
             line ""
     sb.ToString()
 
+/// 1日1ターンで回した記録（見るための物。保証には使わない）。
+let playReport (w: World) (start: DateOnly) (rows: Sim.Row list) (dailyDays: int) =
+    let sb = StringBuilder()
+    let line (s: string) = sb.AppendLine s |> ignore
+    let flowText (f: Sim.FlowLog) =
+        let name id = w.Towns |> List.tryFind (fun t -> t.Id = id) |> Option.map _.Name |> Option.orElse (w.Externals |> List.tryFind (fun e -> e.Id = id) |> Option.map _.Name) |> Option.defaultValue id
+        $"{name f.From}→{name f.To} {goodName w f.Good} {f1 f.Quantity}"
+    let cells (xs: string list) = if xs.IsEmpty then "" else String.concat "<br>" xs
+    line $"# 1日1ターンの記録（開始 {date start}）"
+    line ""
+    line "保証のためではなく、1日ずつ何が起きるかを見るための記録です。乱数は使っていないので、何度回しても同じになります。"
+    line ""
+    line "- 行商人：オマハから、所持金 $300・軽い荷馬車で始める"
+    line "- 行商人の方針（欲張り）：今いる町のその日の値段で、1日あたりの見込み利益が一番大きい旅を選ぶ。着くまでに値段が動くことは考えない"
+    line "- 荷馬車の買い替え：次の段の値段の2倍の所持金があれば買う"
+    line "- 見えない商人の流れ：その日の流量（1刻みの流量 × 刻みの数）。金額の大きい順に3本"
+    line "- 全ての日の数字は playthrough.csv"
+    line ""
+    line $"## 最初の {dailyDays} ターン（毎日）"
+    line ""
+    line "| ターン | 日付 | 行商人のいる所 | 行商人と町のやり取り | 所持金 | 積荷 | 世界の出来事 | 鉄道の工事 | 見えない商人の主な流れ |"
+    line "|---|---|---|---|---|---|---|---|---|"
+    for r in rows |> List.truncate dailyDays do
+        line $"| {r.Day + 1} | {date r.Date} | {r.Where} | {cells r.Actions} | {money r.Money} | {r.Cargo} | {cells r.Events} | {cells r.Rail} | {cells (r.Flows |> List.truncate 3 |> List.map flowText)} |"
+    line ""
+    line "## それ以降（行商人のやり取りか、世界の出来事があったターンだけ）"
+    line ""
+    line "| ターン | 日付 | 行商人と町のやり取り | 所持金 | 積荷 | 世界の出来事 |"
+    line "|---|---|---|---|---|---|"
+    for r in rows |> List.skip (min dailyDays rows.Length) do
+        if not r.Actions.IsEmpty || not r.Events.IsEmpty then
+            line $"| {r.Day + 1} | {date r.Date} | {cells r.Actions} | {money r.Money} | {r.Cargo} | {cells r.Events} |"
+    line ""
+    line "## 月初めの値段（小麦粉・ベーコン）と所持金"
+    line ""
+    let towns = [ "omaha"; "north_platte"; "cheyenne"; "denver"; "salt_lake" ]
+    let head = towns |> List.collect (fun t -> [ $"{townName w t} 小麦粉"; $"{townName w t} ベーコン" ])
+    line ("| 日付 | " + String.concat " | " head + " | バッファロー | 所持金 |")
+    line ("|---|" + String.concat "|" (head |> List.map (fun _ -> "---")) + "|---|---|")
+    for r in rows do
+        if r.Date.Day = 1 then
+            let cellsP = towns |> List.collect (fun t -> [ "flour"; "bacon" ] |> List.map (fun g -> Map.tryFind (t, g) r.Prices |> Option.map money |> Option.defaultValue "—"))
+            let buf = r.Buffalo |> Seq.map (fun (KeyValue(_, v)) -> f2 v) |> String.concat " "
+            line ($"| {date r.Date} | " + String.concat " | " cellsP + $" | {buf} | {money r.Money} |")
+    sb.ToString()
+
+let playCsv (w: World) (rows: Sim.Row list) =
+    let sb = StringBuilder()
+    let q (s: string) = "\"" + s.Replace("\"", "\"\"") + "\""
+    let keys = rows |> List.collect (fun r -> r.Prices |> Map.toList |> List.map fst) |> List.distinct |> List.sort
+    sb.AppendLine("turn,date,where,actions,events,money,cargo,rail," + (keys |> List.map (fun (t, g) -> $"price:{t}:{g}") |> String.concat ",")) |> ignore
+    for r in rows do
+        let prices = keys |> List.map (fun k -> Map.tryFind k r.Prices |> Option.map f3 |> Option.defaultValue "")
+        sb.AppendLine(
+            String.concat "," ([ string (r.Day + 1); date r.Date; q r.Where; q (String.concat " / " r.Actions); q (String.concat " / " r.Events); f2 r.Money; q r.Cargo; q (String.concat " / " r.Rail) ] @ prices)) |> ignore
+    sb.ToString()
+
 [<EntryPoint>]
 let main argv =
-    let dataDir = if argv.Length > 0 then argv[0] else "data"
-    let outDir = if argv.Length > 1 then argv[1] else "reports"
-    let start = if argv.Length > 2 then DateOnly.ParseExact(argv[2], "yyyy-MM-dd") else DateOnly(1865, 7, 1)
-    let w = Data.load dataDir
-    let sw = Diagnostics.Stopwatch.StartNew()
-    let all = Config.enumerate w |> List.map (fun c -> c, Analysis.run w c)
-    let path = Config.historicalPath w start |> List.map (fun (d, ev, c) -> d, ev, c, Analysis.run w c)
-    Directory.CreateDirectory outDir |> ignore
-    File.WriteAllText(Path.Combine(outDir, "checks.md"), checksReport w all)
-    File.WriteAllText(Path.Combine(outDir, "history.md"), historyReport w start path)
-    let bad = all |> List.sumBy (fun (_, r) -> (r.Goods |> Seq.sumBy (fun (KeyValue(_, g)) -> g.Check.Violations.Length)) + r.BuffaloViolations.Length)
-    eprintfn "世界の形 %d 通り・違反 %d 件・%d ms" all.Length bad sw.ElapsedMilliseconds
-    if bad = 0 then 0 else 1
+    if argv.Length > 0 && argv[0] = "play" then
+        // dotnet run --project src/Frontier.Report -- play [ターン数] [データ] [出力]
+        let days = if argv.Length > 1 then int argv[1] else 2375
+        let dataDir = if argv.Length > 2 then argv[2] else "data"
+        let outDir = if argv.Length > 3 then argv[3] else "reports"
+        let start = DateOnly(1865, 7, 1)
+        let w = Data.load dataDir
+        let sw = Diagnostics.Stopwatch.StartNew()
+        let rows = Sim.run w start "omaha" 300.0 days
+        Directory.CreateDirectory outDir |> ignore
+        File.WriteAllText(Path.Combine(outDir, "playthrough.md"), playReport w start rows 120)
+        File.WriteAllText(Path.Combine(outDir, "playthrough.csv"), playCsv w rows)
+        eprintfn "%d ターン・%d ms" rows.Length sw.ElapsedMilliseconds
+        0
+    else
+        let dataDir = if argv.Length > 0 then argv[0] else "data"
+        let outDir = if argv.Length > 1 then argv[1] else "reports"
+        let start = if argv.Length > 2 then DateOnly.ParseExact(argv[2], "yyyy-MM-dd") else DateOnly(1865, 7, 1)
+        let w = Data.load dataDir
+        let sw = Diagnostics.Stopwatch.StartNew()
+        let all = Config.enumerate w |> List.map (fun c -> c, Analysis.run w c)
+        let path = Config.historicalPath w start |> List.map (fun (d, ev, c) -> d, ev, c, Analysis.run w c)
+        Directory.CreateDirectory outDir |> ignore
+        File.WriteAllText(Path.Combine(outDir, "checks.md"), checksReport w all)
+        File.WriteAllText(Path.Combine(outDir, "history.md"), historyReport w start path)
+        let bad = all |> List.sumBy (fun (_, r) -> (r.Goods |> Seq.sumBy (fun (KeyValue(_, g)) -> g.Check.Violations.Length)) + r.BuffaloViolations.Length)
+        eprintfn "世界の形 %d 通り・違反 %d 件・%d ms" all.Length bad sw.ElapsedMilliseconds
+        if bad = 0 then 0 else 1

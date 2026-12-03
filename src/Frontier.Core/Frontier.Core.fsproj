@@ -18,6 +18,7 @@
     <Compile Include="Analysis.fs" />
     <Compile Include="Railroad.fs" />
     <Compile Include="Trip.fs" />
+    <Compile Include="Sim.fs" />
   </ItemGroup>
 
   <ItemGroup>
