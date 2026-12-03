@@ -2,8 +2,8 @@
 ///
 /// 1回の旅の利益 = 売上 − 仕入れ − 鉄道の運賃 − 固定費
 ///   売上・仕入れ：自分の売買で値段が動く分を積分で入れる（売るほど値が下がり、買うほど値が上がる）
-///   固定費：食料（出発地の値段）＋家畜の餌＋摩耗の修理費＋鉄道に編成（荷馬車と家畜）を乗せる運賃
-///   積める量：荷馬車の容量 − 食料の重さ − 一番長い乾いた区間を越える水の重さ
+///   固定費：食料とラバの飼料（出発地の値段）＋放牧・干し草の餌代＋摩耗の修理費＋鉄道に編成（荷馬車と家畜）を乗せる運賃
+///   積める量：編成の積める重さ − 食料と飼料の重さ − 一番長い乾いた区間を越える水の重さ
 /// 野盗・武器と弾薬・隊商は後回し（docs/design.md の「保留」）。
 module Frontier.Core.Trip
 
@@ -102,20 +102,23 @@ let private maximize (f: float -> float) (lo: float) (hi: float) =
         [ lo; go lo hi 200; hi ] |> List.maxBy f
 
 type Costs =
-    { FoodLb: float
+    { /// 人の食料と家畜の飼料の重さ（旅の日数分を積む）
+      FoodLb: float
       WaterLb: float
       Fixed: float
       RailMiles: float }
 
-let costs (w: World) (wagon: Rig) (foodPrice: float) (path: Path) =
+/// priceAt：出発地での財の値段（食料と飼料を買う）。
+let costs (w: World) (wagon: Rig) (priceAt: string -> float) (path: Path) =
     let p = w.Player
-    let foodGood = w.Goods |> List.find (fun g -> g.Id = p.FoodGood)
-    let foodQty = path.Days * float p.FoodPerDay
-    { FoodLb = foodQty * float foodGood.WeightLb
+    let goodOf id = w.Goods |> List.find (fun g -> g.Id = id)
+    let supplies = (p.FoodGood, float p.FoodPerDay) :: (wagon.GrainPerDay |> Map.toList)
+    let qty = supplies |> List.map (fun (g, perDay) -> g, path.Days * perDay)
+    { FoodLb = qty |> List.sumBy (fun (g, q) -> q * float (goodOf g).WeightLb)
       // 水は水場で補給できるので、一番長い乾いた区間を越える分だけ積む
       WaterLb = (path.Legs |> List.fold (fun m l -> max m l.DryDays) 0.0) * float wagon.WaterLbPerDay
       Fixed =
-        foodQty * foodPrice
+        (qty |> List.sumBy (fun (g, q) -> q * priceAt g))
         + path.Days * float wagon.UpkeepPerDay
         + (path.Legs |> List.sumBy (fun l -> if l.Mode = "trail" then l.Miles * l.Roughness * float wagon.WearCostPerMile else 0.0))
         + (path.Legs |> List.sumBy (fun l -> if l.Mode = "rail" then l.Miles else 0.0)) * float w.Modes.Rail.PlayerFreightPerLbMile * float wagon.RailWeightLb
@@ -127,10 +130,13 @@ type CellLookup = string -> string -> (Market.Cell * float) option
 /// 1つの道と1つの財についての最良の旅（在庫は cellOf から読む）。所持金 budget を超えて仕入れない。
 let planWith (w: World) (cellOf: CellLookup) (budget: float) (wagon: Rig) (origin: string) (dest: string) (path: Path) (good: Good) : Plan option =
     if not good.IsCargo || not (Rig.isUsable wagon) then None else
-    match cellOf good.Id origin, cellOf good.Id dest, cellOf w.Player.FoodGood origin with
-    | Some(co, so), Some(cd, sd), Some(cf, sf) ->
-        let foodPrice = Market.priceAt cf sf
-        let c = costs w wagon foodPrice path
+    let priceAt g =
+        match cellOf g origin with
+        | Some(c, s) -> Market.priceAt c s
+        | None -> float (w.Goods |> List.find (fun x -> x.Id = g)).BasePrice
+    match cellOf good.Id origin, cellOf good.Id dest with
+    | Some(co, so), Some(cd, sd) ->
+        let c = costs w wagon priceAt path
         let capLb = float wagon.CapacityLb - c.FoodLb - c.WaterLb
         let freight q = c.RailMiles * float w.Modes.Rail.PlayerFreightPerLbMile * q * float good.WeightLb
         let qCap = max 0.0 (min (capLb / float good.WeightLb) (so - co.Floor))
@@ -188,9 +194,11 @@ let contractPlans (w: World) (r: Analysis.ConfigResult) (wagon: Rig) : ContractP
               let good = w.Goods |> List.find (fun g -> g.Id = ct.Good)
               for o in r.State.Towns do
                   if o <> ct.Town && Rig.isUsable wagon then
-                      match Map.tryFind ct.Town (shortestPaths w r.State wagon o), Analysis.cell r ct.Good o, Analysis.price r w.Player.FoodGood o with
-                      | Some path, Some(co, so), Some foodPrice ->
-                          let c = costs w wagon foodPrice path
+                      match Map.tryFind ct.Town (shortestPaths w r.State wagon o), Analysis.cell r ct.Good o with
+                      | Some path, Some(co, so) ->
+                          let priceAt g =
+                              Analysis.price r g o |> Option.defaultValue (float (w.Goods |> List.find (fun x -> x.Id = g)).BasePrice)
+                          let c = costs w wagon priceAt path
                           let capQty = (float wagon.CapacityLb - c.FoodLb - c.WaterLb) / float good.WeightLb
                           let q = float ct.Quantity
                           if capQty > 0.0 && q < so - co.Floor then

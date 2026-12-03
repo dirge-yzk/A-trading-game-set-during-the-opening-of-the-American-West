@@ -136,3 +136,42 @@ let ``売買の積分は数値積分と一致する`` () =
             Assert.Equal(1.0, Trip.buyCost c s q / numeric, 6)
             let numericSell = [ 0 .. n - 1 ] |> List.sumBy (fun i -> Market.priceAt c (s + (float i + 0.5) * h) * h)
             Assert.Equal(1.0, Trip.sellRevenue c s q / numericSell, 6)
+
+[<Fact>]
+let ``扱う町は流れでつながる：扱わない町を挟んでも孤立しない`` () =
+    let errs =
+        [ for c, r in all.Value do
+              for KeyValue(g, gr) in r.Goods do
+                  let sys = gr.System
+                  let ends = sys.Cells |> List.map (fun x -> Market.Inner x.Town)
+                  if ends.Length >= 2 then
+                      // 流れの辺で町どうしの連結成分を出す（外の市場も節点に入れる）
+                      let edges = sys.Flows |> List.map (fun f -> f.A, f.B)
+                      let rec grow (seen: Set<Market.Endpoint>) =
+                          let next =
+                              edges
+                              |> List.collect (fun (a, b) ->
+                                  [ if seen.Contains a then yield b
+                                    if seen.Contains b then yield a ])
+                              |> Set.ofList
+                              |> Set.union seen
+                          if next.Count = seen.Count then seen else grow next
+                      let comp = grow (Set.singleton ends.Head)
+                      for e in ends do
+                          if not (comp.Contains e) then yield $"{Config.describe world.Value c}／{g}：{e} が孤立" ]
+    Assert.True(errs.IsEmpty, String.concat "\n" (errs |> List.truncate 20))
+
+[<Fact>]
+let ``編成：積める重さは荷馬車の容量と家畜の力の小さい方、速さは一番遅い家畜`` () =
+    let w = world.Value
+    let goodOf id = w.Goods |> List.find (fun g -> g.Id = id)
+    for o in w.Player.Outfits do
+        let r = Rig.ofOutfit w o
+        let parts = o.Parts |> Map.toList |> List.map (fun (id, n) -> goodOf id, float n)
+        let cap = parts |> List.sumBy (fun (g, n) -> g.Vehicle |> Option.map (fun v -> float v.CapacityLb * n) |> Option.defaultValue 0.0)
+        let tare = parts |> List.sumBy (fun (g, n) -> g.Vehicle |> Option.map (fun v -> float v.TareLb * n) |> Option.defaultValue 0.0)
+        let pull = parts |> List.sumBy (fun (g, n) -> g.Draft |> Option.map (fun d -> float d.PullLb * n) |> Option.defaultValue 0.0)
+        let speed = parts |> List.choose (fun (g, _) -> g.Draft |> Option.map (fun d -> float d.MilesPerDay)) |> List.min
+        Assert.Equal(min cap (pull - tare), float r.CapacityLb, 6)
+        Assert.Equal(speed, float r.MilesPerDay, 6)
+        Assert.True(Rig.isUsable r, $"{o.Name} が動けない")

@@ -8,14 +8,20 @@ module Frontier.Core.Model
 /// 財の数量の単位（財ごとに「袋」「樽」「枚」などが違うので、型の上では1つにまとめる）
 [<Measure>] type qty
 
+type GrainNeed =
+    { Good: string
+      QtyPerDay: float<qty / day> }
+
 /// 荷馬車を引く家畜としての性質（牛・ラバなど）。家畜は自分で歩くので、積荷の容量は使わない。
 type DraftSpec =
     { /// 1頭で引ける総重量（荷馬車の自重 + 積荷）
       PullLb: float<lb>
       /// 疲労を織り込んだ1日の行程（荷を引いているとき）
       MilesPerDay: float<mi / day>
-      /// 1日の餌代（草で足りる牛は安く、穀物が要るラバは高い）
+      /// 1日の餌代のうち、町で買わない分（放牧・干し草。草で足りる牛はほぼ 0）
       FeedPerDay: float<usd / day>
+      /// 穀物が要る家畜（ラバ）が1日に食べる飼料の財と量。旅の日数分を出発地で買って積む（積荷の容量を使う）
+      Grain: GrainNeed option
       /// 1日に要る水の重さ（乾いた区間ではこれを積む）
       WaterLbPerDay: float<lb / day> }
 
@@ -175,8 +181,10 @@ type Rig =
       CapacityLb: float<lb>
       /// 一番遅い家畜の速さ
       MilesPerDay: float<mi / day>
-      /// 家畜の餌代の和
+      /// 家畜の餌代の和（町で買わない分）
       UpkeepPerDay: float<usd / day>
+      /// 家畜が1日に食べる飼料（財 → 量）
+      GrainPerDay: Map<string, float>
       /// 人と家畜の水
       WaterLbPerDay: float<lb / day>
       /// 荷馬車の摩耗の和

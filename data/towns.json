@@ -1,4 +1,4 @@
-// 町。人口と座標の出典は docs/research/up-corridor-1865-1870.md（座標は未検証）。supply は自給の度合い（全て仮。床の割合 0.4 より上にしておく＝下回ると交易が足りないとき値段が上限に張り付く）。
+// 町。人口と座標の出典は docs/research/up-corridor-1865-1870.md（座標は未検証）。品揃えと supply（自給の度合い：1 より大きければ作る町）の根拠は docs/research/outfits-and-town-character.md の §4（値は仮）。扱わない財は市場が無い（売り買いできない）。supply は床の割合 0.4 より上にしておく。
 [
  {
   "id": "omaha",
@@ -47,6 +47,10 @@
    {
     "good": "lumber",
     "supply": 0.8
+   },
+   {
+    "good": "grain",
+    "supply": 2.0
    },
    {
     "good": "ox",
@@ -101,10 +105,14 @@
    },
    {
     "good": "robes",
-    "supply": 1.5
+    "supply": 1.2
    },
    {
     "good": "lumber",
+    "supply": 0.5
+   },
+   {
+    "good": "grain",
     "supply": 0.5
    },
    {
@@ -164,6 +172,10 @@
    },
    {
     "good": "lumber",
+    "supply": 1.2
+   },
+   {
+    "good": "grain",
     "supply": 0.5
    },
    {
@@ -206,6 +218,10 @@
     "supply": 0.5
    },
    {
+    "good": "grain",
+    "supply": 0.5
+   },
+   {
     "good": "ox",
     "supply": 0.6
    }
@@ -222,7 +238,7 @@
   "markets": [
    {
     "good": "flour",
-    "supply": 1.0
+    "supply": 1.2
    },
    {
     "good": "bacon",
@@ -261,8 +277,12 @@
     "supply": 1.5
    },
    {
-    "good": "ox",
+    "good": "grain",
     "supply": 1.0
+   },
+   {
+    "good": "ox",
+    "supply": 1.2
    },
    {
     "good": "mule",
@@ -328,6 +348,10 @@
     "supply": 2.0
    },
    {
+    "good": "grain",
+    "supply": 0.5
+   },
+   {
     "good": "mule",
     "supply": 0.6
    }
@@ -380,6 +404,10 @@
    },
    {
     "good": "lumber",
+    "supply": 0.5
+   },
+   {
+    "good": "grain",
     "supply": 0.6
    },
    {
@@ -446,6 +474,10 @@
     "supply": 0.8
    },
    {
+    "good": "grain",
+    "supply": 0.5
+   },
+   {
     "good": "mule",
     "supply": 0.6
    }
@@ -493,6 +525,10 @@
     "supply": 2.5
    },
    {
+    "good": "grain",
+    "supply": 0.5
+   },
+   {
     "good": "ox",
     "supply": 0.6
    },
@@ -538,6 +574,10 @@
    {
     "good": "lumber",
     "supply": 0.7
+   },
+   {
+    "good": "grain",
+    "supply": 0.5
    }
   ],
   "note": "1868 年の UP の町。人口は仮"
@@ -584,7 +624,11 @@
    },
    {
     "good": "lumber",
-    "supply": 1.0
+    "supply": 1.2
+   },
+   {
+    "good": "grain",
+    "supply": 0.6
    },
    {
     "good": "ox",
@@ -592,7 +636,7 @@
    },
    {
     "good": "mule",
-    "supply": 1.5
+    "supply": 1.0
    },
    {
     "good": "light_wagon",
@@ -648,6 +692,10 @@
    {
     "good": "lumber",
     "supply": 1.2
+   },
+   {
+    "good": "grain",
+    "supply": 1.5
    },
    {
     "good": "ox",
@@ -711,6 +759,10 @@
    {
     "good": "lumber",
     "supply": 1.0
+   },
+   {
+    "good": "grain",
+    "supply": 1.5
    },
    {
     "good": "ox",

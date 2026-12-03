@@ -8,6 +8,7 @@
 /// 単調で縮小的な写像を何回つないでも単調で縮小的なので、1日の写像にも保証が残る。
 ///   価格_i(S) = 基準価格_i · (基準在庫_i / S)^ε
 ///
+/// 流れは「その財を扱う所」どうしを結ぶ。間に扱わない町があれば素通りする（輸送費は道ごとに足す）。
 /// 流れは「a から引いて b に足す」1つの物としてしか書けない（Flow 型）。
 /// ＝町の間の流れは財を湧かせも消しもしない（保存）。これが縮小の証明の要（Check.fs）。
 module Frontier.Core.Market
@@ -128,22 +129,68 @@ let build (w: World) (st: State) (g: Good) (subSteps: int) : System =
         match ep with
         | Inner t -> Some(cellOf[t].Ref, cellOf[t].P0)
         | Outer _ -> None
-    let flows =
+    // 流れは「その財を扱う所」どうしを結ぶ。間に扱わない町があれば素通りする（輸送費は道ごとに足す）。
+    // 素通りしないと、扱わない町の向こう側が孤立してしまう。
+    // 道の様式：全部が鉄道なら鉄道、1つでも陸路があれば陸路の強さ γ を使う（遅い所が流れを決める）。
+    let legsOf =
         [ for r in w.Routes do
-              match endpoint r.A, endpoint r.B, activeLeg st r with
-              | Some a, Some b, Some(mode, leg) ->
-                  let mp = modeParams w mode
-                  let cost = float (leg.Miles * mp.NpcCostPerLbMile * g.WeightLb)
-                  // 流れの強さ：γ × 基準在庫 / 基準価格。両端が町なら大きい方に合わせる。
-                  // 小さい方に合わせると、線路の途中の小さな町（砦など）が中継の詰まりになり、
-                  // 鉄道が開いても値段の差が縮まなかった。単調性は1日の刻みを細かくして保つ（Check.requiredSubSteps）。
-                  let gg =
-                      [ scaleOf a; scaleOf b ] |> List.choose id
-                      |> List.map (fun (r, p) -> float mp.NpcGamma * r / p) |> List.max
-                  yield
-                      { Route = r.Id; Mode = mode; A = a; B = b; G = gg; Cost = cost
-                        Expr = k (gg * dt) *. DeadZone(priceOf b -. priceOf a, cost) }
-              | _ -> () ]
+              match activeLeg st r with
+              | Some(mode, leg) ->
+                  let ok id = st.Towns.Contains id || w.Externals |> List.exists (fun e -> e.Id = id)
+                  if ok r.A && ok r.B then
+                      yield r.A, (r.B, r.Id, mode, leg)
+                      yield r.B, (r.A, r.Id, mode, leg)
+              | None -> () ]
+        |> List.groupBy fst
+        |> List.map (fun (a, xs) -> a, xs |> List.map snd)
+        |> Map.ofList
+    let legCost mode (leg: Leg) = float (leg.Miles * (modeParams w mode).NpcCostPerLbMile * g.WeightLb)
+    // a から、扱わない町だけを通って着ける「扱う所」と、そこまでの一番安い（輸送費, 道の列, 全部が鉄道か）
+    let reachFrom (a: string) =
+        let rec go (frontier: Set<float * string>) (best: Map<string, float * string list * bool>) (settled: Set<string>) =
+            if frontier.IsEmpty then best
+            else
+                let (c, node) as top = frontier.MinimumElement
+                let frontier = frontier.Remove top
+                if settled.Contains node then go frontier best settled
+                else
+                    let settled = settled.Add node
+                    let _, routes, allRail = best[node]
+                    // 着いた所が扱う所（出発地以外）なら、そこから先へは進まない
+                    if node <> a && endpoint node |> Option.isSome then go frontier best settled
+                    elif node <> a && w.Externals |> List.exists (fun e -> e.Id = node) then go frontier best settled
+                    else
+                        let frontier, best =
+                            Map.tryFind node legsOf
+                            |> Option.defaultValue []
+                            |> List.fold
+                                (fun (f: Set<float * string>, b: Map<string, float * string list * bool>) (nb, rid, mode, leg) ->
+                                    let nc = c + legCost mode leg
+                                    match Map.tryFind nb b with
+                                    | Some(oc, _, _) when oc <= nc -> f, b
+                                    | _ -> f.Add(nc, nb), b.Add(nb, (nc, routes @ [ rid ], allRail && mode = "rail")))
+                                (frontier, best)
+                        go frontier best settled
+        go (Set.singleton (0.0, a)) (Map.ofList [ a, (0.0, [], true) ]) Set.empty
+        |> Map.filter (fun id _ -> id <> a && (endpoint id).IsSome)
+    let ids =
+        (markets |> Map.keys |> List.ofSeq) @ (w.Externals |> List.map _.Id |> List.filter (fun e -> (endpoint e).IsSome))
+    let flows =
+        [ for a in ids do
+              for KeyValue(b, (cost, routes, allRail)) in reachFrom a do
+                  if compare a b < 0 then
+                      let ea, eb = (endpoint a).Value, (endpoint b).Value
+                      let mode = if allRail then "rail" else "trail"
+                      let mp = modeParams w mode
+                      // 流れの強さ：γ × 基準在庫 / 基準価格。両端が町なら大きい方に合わせる。
+                      // 小さい方に合わせると、線路の途中の小さな町（砦など）が中継の詰まりになり、
+                      // 鉄道が開いても値段の差が縮まなかった。単調性は1日の刻みを細かくして保つ（Check.requiredSubSteps）。
+                      let gg =
+                          [ scaleOf ea; scaleOf eb ] |> List.choose id
+                          |> List.map (fun (r, p) -> float mp.NpcGamma * r / p) |> List.max
+                      yield
+                          { Route = String.concat "+" routes; Mode = mode; A = ea; B = eb; G = gg; Cost = cost
+                            Expr = k (gg * dt) *. DeadZone(priceOf eb -. priceOf ea, cost) } ]
     // 不変の定義域の上端：入ってくる流れの上限 I_max を使い、上端 = 目標 + I_max / k。
     // 相手の価格は床で最大、自分の価格は 0 以上、なので入る流れ ≤ G·max(0, 相手の最大価格 − 輸送費)。
     let maxPrice ep =

@@ -14,11 +14,12 @@
    "cloth": 30.0,
    "robes": 5.0,
    "lumber": 18.0,
-   "ox": 45.0,
-   "mule": 120.0,
+   "grain": 1.3,
+   "ox": 40.0,
+   "mule": 150.0,
    "light_wagon": 90.0,
-   "farm_wagon": 110.0,
-   "freight_wagon": 300.0
+   "farm_wagon": 100.0,
+   "freight_wagon": 200.0
   }
  },
  {
@@ -34,7 +35,8 @@
    "tools": 30.0,
    "cloth": 40.0,
    "robes": 4.0,
-   "lumber": 25.0
+   "lumber": 25.0,
+   "grain": 2.5
   }
  }
 ]

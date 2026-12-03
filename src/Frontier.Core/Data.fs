@@ -97,6 +97,10 @@ let validate (w: World) : string list =
           | Some d, None ->
               if d.PullLb <= 0.0<lb> || d.MilesPerDay <= 0.0<mi/day> || d.FeedPerDay < 0.0<usd/day> || d.WaterLbPerDay < 0.0<lb/day> then
                   yield $"家畜 {g.Id} の性質が不正"
+              match d.Grain with
+              | Some gr when not (w.Goods |> List.exists (fun x -> x.Id = gr.Good && x.IsCargo)) || gr.QtyPerDay < 0.0<qty/day> ->
+                  yield $"家畜 {g.Id} の飼料 {gr.Good} が積荷の財でないか、量が負"
+              | _ -> ()
           | None, Some v ->
               if v.CapacityLb <= 0.0<lb> || v.TareLb < 0.0<lb> || v.WearCostPerMile < 0.0<usd/mi> then yield $"荷馬車 {g.Id} の性質が不正"
           | None, None -> ()

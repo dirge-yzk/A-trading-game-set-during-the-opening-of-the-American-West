@@ -2,7 +2,7 @@
 ///
 /// 求め方：ニュートン法で F(S) = S を解き、うまくいかなければ反復 S ← F(S) に切り替える（反復は必ず収束する）。
 /// 不感帯（輸送費）の角があるので、ニュートン法の1歩は残差 ‖F(S) − S‖ が減るまで半分にする（直線探索）。
-/// 角の近くで行ったり来たりして反復に落ちるのを防ぐ。
+/// それでも角で止まったら、少し反復して角から離れてから、もう一度ニュートン法をかける。
 /// どちらで求めても、最後に Banach の評価で誤差の上限を出す：
 ///   ‖S − S*‖ ≤ ‖F(S) − S‖ / (1 − ρ)
 /// これは「シミュレーションで確かめる」のではなく、不動点の計算と、その誤差の証明である。
@@ -112,11 +112,19 @@ let steady (sys: System) (rho: float) (tol: float) : Result =
     let s, iters =
         if n = 0 then start, 0
         else
-            let s1, k1 = newton start
-            if bound s1 <= goal then s1, k1
-            else
-                let s2, k2 = iterate s1 1
-                s2, k1 + k2
+            // ニュートン法が角で止まったら、少し反復して角から離れ、もう一度ニュートン法をかける（最大 20 回）
+            let rec rounds (s: float[]) k r =
+                let s1, k1 = newton s
+                if bound s1 <= goal then s1, k + k1
+                elif r >= 20 then
+                    let s2, k2 = iterate s1 1
+                    s2, k + k1 + k2
+                else
+                    let mutable x = s1
+                    for _ in 1 .. 200 do
+                        x <- F x
+                    rounds x (k + k1 + 200) (r + 1)
+            rounds start 0 0
     { Stocks = Array.zip sys.Vars s |> Map.ofArray
       Iterations = iters
       ErrorBound = (if n = 0 then 0.0 else bound s)

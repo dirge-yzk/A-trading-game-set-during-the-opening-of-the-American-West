@@ -13,7 +13,7 @@ type Profile =
     { Town: string
       /// 物価の水準（積荷の財の相対価格の平均。0 なら回廊の中くらい）
       Level: float
-      /// 名物：中央値より 15% 以上安い物、作っている物（自給の度合い > 1）、扱う町が少ない物
+      /// 名物：中央値より 15% 以上安い物、作っている物（自給の度合い > 1）、扱う町が 3 つ以下で中央値以下の物
       Specialties: (string * float) list
       /// 中央値より 15% 以上高い物
       Dear: (string * float) list
@@ -54,7 +54,7 @@ let profiles (w: World) (r: Analysis.ConfigResult) : Profile list =
           let spec =
               rel
               |> Map.toList
-              |> List.filter (fun (g, x) -> x <= cheapThreshold || produced.Contains g || rare.Contains g)
+              |> List.filter (fun (g, x) -> x <= cheapThreshold || produced.Contains g || (rare.Contains g && x <= 0.0))
               |> List.sortBy snd
           yield
               { Town = t.Id

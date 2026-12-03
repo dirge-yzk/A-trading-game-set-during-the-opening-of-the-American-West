@@ -1,31 +1,32 @@
-// 家畜と荷馬車（財として町の市場で売り買いし、値段も動く）。値は全て仮（docs/research/outfits-and-town-character.md で差し替える）。
-// weightLb：家畜は追って歩かせる費用・家畜車の運賃の換算の重さ、荷馬車は自重（鉄道で運ぶときの重さ）。
+// 家畜と荷馬車（財として町の市場で売り買いし、値段も動く）。出典と信頼度は docs/research/outfits-and-town-character.md。
+// weightLb：家畜は追って歩かせる費用・家畜車の運賃の換算の重さ（仮）、荷馬車は自重（鉄道で運ぶときの重さ）。
+// 水の量は 1860 年代の出典が見つからない（現代の馬の 10–12 ガロン/日から置いた仮の値）。
 [
  {
   "id": "ox",
   "name": "牛（くびきの雄牛）",
   "unit": "頭",
   "weightLb": 300,
-  "basePrice": 60.0,
+  "basePrice": 50.0,
   "stockPerCapita": 0.05,
   "elasticity": 1.0,
   "recoveryPerDay": 0.01,
   "floorShare": 0.4,
-  "draft": { "pullLb": 750, "milesPerDay": 13, "feedPerDay": 0.1, "waterLbPerDay": 100 },
-  "note": "仮"
+  "draft": { "pullLb": 850, "milesPerDay": 13, "feedPerDay": 0.02, "waterLbPerDay": 100 },
+  "note": "値段：ユタで 2 くびき $180–200（1860–61・中）＝1頭 約 $45–50。引く力：5–6 くびきで 6,000–7,000 lb（中）＋自重から出した。積んで 12–15 マイル/日（中）。草で生きられるので穀物は要らない（中）"
  },
  {
   "id": "mule",
   "name": "ラバ",
   "unit": "頭",
   "weightLb": 250,
-  "basePrice": 150.0,
+  "basePrice": 180.0,
   "stockPerCapita": 0.02,
   "elasticity": 1.0,
   "recoveryPerDay": 0.01,
   "floorShare": 0.4,
-  "draft": { "pullLb": 800, "milesPerDay": 18, "feedPerDay": 0.35, "waterLbPerDay": 70 },
-  "note": "仮"
+  "draft": { "pullLb": 750, "milesPerDay": 16, "feedPerDay": 0.05, "waterLbPerDay": 70, "grain": { "good": "grain", "qtyPerDay": 0.1 } },
+  "note": "値段：陸軍の購入 $170–195/頭（1865 年度・中）。速さ 約 16 マイル/日（中）。穀物 9–12 lb/日＋干し草（中）。引く力は 6 頭立てで 2,000–3,000 lb の積荷（低〜中）から出した"
  },
  {
   "id": "light_wagon",
@@ -38,32 +39,32 @@
   "recoveryPerDay": 0.007,
   "floorShare": 0.4,
   "vehicle": { "capacityLb": 1200, "tareLb": 700, "wearCostPerMile": 0.008 },
-  "note": "仮"
+  "note": "仮（出典が見つからない）"
  },
  {
   "id": "farm_wagon",
   "name": "荷馬車（移民・農家の型）",
   "unit": "台",
   "weightLb": 1300,
-  "basePrice": 150.0,
+  "basePrice": 130.0,
   "stockPerCapita": 0.01,
   "elasticity": 1.0,
   "recoveryPerDay": 0.007,
   "floorShare": 0.4,
-  "vehicle": { "capacityLb": 2500, "tareLb": 1300, "wearCostPerMile": 0.012 },
-  "note": "仮"
+  "vehicle": { "capacityLb": 2000, "tareLb": 1300, "wearCostPerMile": 0.012 },
+  "note": "積荷 約 2,000 lb・値段 $85–90（戦前・中）。1865 年の値段は戦時の物価高を見込んだ仮。自重は仮"
  },
  {
   "id": "freight_wagon",
   "name": "大型の貨物馬車",
   "unit": "台",
-  "weightLb": 3000,
-  "basePrice": 400.0,
+  "weightLb": 2500,
+  "basePrice": 250.0,
   "stockPerCapita": 0.004,
   "elasticity": 1.0,
   "recoveryPerDay": 0.007,
   "floorShare": 0.4,
-  "vehicle": { "capacityLb": 6000, "tareLb": 3000, "wearCostPerMile": 0.025 },
-  "note": "仮"
+  "vehicle": { "capacityLb": 6000, "tareLb": 2500, "wearCostPerMile": 0.025 },
+  "note": "積荷 5,000–7,000 lb（中）。自重は資料で 1,950 と 約 3,000 lb が食い違う（低）ので間を取った。値段 $130–200 は時代が不明（低）なので仮"
  }
 ]

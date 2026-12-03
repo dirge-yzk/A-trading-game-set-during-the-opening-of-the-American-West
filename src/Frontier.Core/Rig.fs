@@ -2,7 +2,7 @@
 ///
 ///   積める重さ = min(荷馬車の容量の和, 家畜の引ける総重量の和 − 荷馬車の自重の和)
 ///   速さ       = 一番遅い家畜の速さ
-///   餌代・水   = 家畜の和（水は人の分も足す）
+///   餌代・水   = 家畜の和（水は人の分も足す）。ラバの穀物は旅の日数分を出発地で買って積む
 ///   摩耗       = 荷馬車の和
 /// 家畜が足りなければ積める重さが減り、0 以下なら動けない。
 module Frontier.Core.Rig
@@ -22,6 +22,12 @@ let stats (w: World) (name: string) (parts: Map<string, int>) : Rig =
       CapacityLb = max 0.0 (min cap (pull - tare)) * 1.0<lb>
       MilesPerDay = (if animals.IsEmpty then 0.0 else animals |> List.map (fun (d, _) -> float d.MilesPerDay) |> List.min) * 1.0<mi/day>
       UpkeepPerDay = (animals |> List.sumBy (fun (d, n) -> float d.FeedPerDay * n)) * 1.0<usd/day>
+      GrainPerDay =
+        animals
+        |> List.choose (fun (d, n) -> d.Grain |> Option.map (fun gr -> gr.Good, float gr.QtyPerDay * n))
+        |> List.groupBy fst
+        |> List.map (fun (g, xs) -> g, xs |> List.sumBy snd)
+        |> Map.ofList
       WaterLbPerDay = (float w.Player.WaterLbPerDay + (animals |> List.sumBy (fun (d, n) -> float d.WaterLbPerDay * n))) * 1.0<lb/day>
       WearCostPerMile = (wagons |> List.sumBy (fun (v, n) -> float v.WearCostPerMile * n)) * 1.0<usd/mi>
       RailWeightLb = (items |> List.sumBy (fun (g, n) -> float g.WeightLb * n)) * 1.0<lb> }
