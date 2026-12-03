@@ -27,6 +27,8 @@ type Cargo = { Good: string; Quantity: float; Cost: float }
 type Knowledge =
     | Omniscient
     | Fog
+    /// 全ての町のその日の値段を知っている（平衡は知らない）。エージェントの実験用
+    | Current
 
 /// 知っている在庫（＝値段）と、それがいつの物か（ターンの番号）
 type Known = { Stock: float; AsOf: int }
@@ -64,7 +66,10 @@ type Row =
       /// バッファローの割合（地域ごと）
       Buffalo: Map<string, float>
       /// 行商人の知っている値段の様子（戦場の霧のとき。例：「9 町・平均 14 日前」）
-      Info: string }
+      Info: string
+      /// 実験：エージェントの商人の所持金の合計と、所持金が尽きた商人の数
+      MerchantMoney: float
+      MerchantsBroke: int }
 
 type State =
     { Date: DateOnly
@@ -79,7 +84,12 @@ type State =
       Player: Player
       Knowledge: Knowledge
       /// 過去の在庫（新しい順・噂の元）
-      History: Map<string, Map<string, float>> list }
+      History: Map<string, Map<string, float>> list
+      /// 実験：見えない商人をエージェント（行商人と同じ欲張りの判断）にするとき、その商人たち
+      Merchants: Player list
+      MerchantKnowledge: Knowledge
+      /// false なら町どうしの流れを消す（外の市場との流れは残す）
+      InnerFlows: bool }
 
 let private townName (w: World) id = w.Towns |> List.tryFind (fun t -> t.Id = id) |> Option.map _.Name |> Option.defaultValue id
 let private goodOf (w: World) id = w.Goods |> List.find (fun g -> g.Id = id)
@@ -150,6 +160,11 @@ let private withConfig (w: World) (cache: Collections.Generic.Dictionary<Config,
         | true, r -> r
         | _ ->
             let r = Analysis.run w c
+            let r =
+                if s.InnerFlows then r
+                else
+                    let inner (f: Market.Flow) = match f.A, f.B with Market.Inner _, Market.Inner _ -> true | _ -> false
+                    { r with Goods = r.Goods |> Map.map (fun _ gr -> { gr with System = Market.restrict (inner >> not) gr.System }) }
             cache[c] <- r
             r
     let stocks =
@@ -202,7 +217,10 @@ let start (w: World) (cache: Collections.Generic.Dictionary<Config, Analysis.Con
           Built = Map.empty
           Player = { Money = moneyAtStart; Town = town; Outfit = w.Player.Outfits.Head; Cargo = None; Trip = None; Known = Map.empty }
           Knowledge = Omniscient
-          History = [] }
+          History = []
+          Merchants = []
+          MerchantKnowledge = Fog
+          InnerFlows = true }
     let s = withConfig w cache c empty
     let steady =
         s.Result.Goods
@@ -220,27 +238,11 @@ let townDayCost (w: World) (rig: Rig) (priceHere: string -> float) =
     board * ts.BoardMultiplier + float ts.LodgingPerDay + float w.Player.PersonalPerDay + float rig.UpkeepPerDay
     + (rig.GrainPerDay |> Map.toList |> List.sumBy (fun (g, q) -> q * priceHere g))
 
-/// 1ターン（1日）進める。
-let step (w: World) (cache: Collections.Generic.Dictionary<Config, Analysis.ConfigResult>) (s: State) : State * Row =
-    let events = Collections.Generic.List<string>()
+/// 行商人（またはエージェントの商人）の1日：着いたら売り、編成を考え、次の旅を選んで仕入れて出発する。
+/// 町の在庫への売り買いは、返す在庫に書き込む。
+let private act (w: World) (s: State) (p0: Player) : Player * Map<string, Map<string, float>> * string list =
     let actions = Collections.Generic.List<string>()
-    // 1. 史実の日付の出来事（鉄道以外）
-    let mutable s = s
-    for ch in w.Chains do
-        if ch.Rail.IsNone then
-            let mutable go = true
-            while go do
-                let n = Map.tryFind ch.Id s.Config |> Option.defaultValue 0
-                if n < ch.Events.Length then
-                    let ev = ch.Events[n]
-                    let done' = applied w s.Config |> List.map _.Id |> Set.ofList
-                    if parseDate ev.Date <= s.Date && ev.Requires |> List.forall done'.Contains then
-                        s <- withConfig w cache (advance w ch.Id s) s
-                        events.Add($"{ch.Name}：{ev.Name}")
-                    else go <- false
-                else go <- false
-    // 2. 行商人
-    let mutable p = s.Player
+    let mutable p = p0
     let mutable stocks = s.Stocks
     let sCur () = { s with Stocks = stocks }
     match p.Trip with
@@ -298,7 +300,11 @@ let step (w: World) (cache: Collections.Generic.Dictionary<Config, Analysis.Conf
         // 1日あたりの見込み利益（移る日数と費用も入れる）で比べる
         if s.Knowledge = Fog then p <- observe w (sCur ()) p
         let cur = { sCur () with Player = p }
-        let lookup origin = if s.Knowledge = Fog then fogLookup cur p.Town else planLookup cur origin
+        let lookup origin =
+            match s.Knowledge with
+            | Fog -> fogLookup cur p.Town
+            | Current -> cellOf cur
+            | Omniscient -> planLookup cur origin
         let priceHere g =
             match cellOf cur g p.Town with
             | Some(c, st) -> Market.priceAt c st
@@ -361,7 +367,40 @@ let step (w: World) (cache: Collections.Generic.Dictionary<Config, Analysis.Conf
                         Cargo = Some { Good = pl.Good; Quantity = pl.Quantity; Cost = cost + other + freight }
                         Trip = Some(pl, days) }
             | None -> ()
+    p, stocks, List.ofSeq actions
+
+/// 1ターン（1日）進める。
+let step (w: World) (cache: Collections.Generic.Dictionary<Config, Analysis.ConfigResult>) (s: State) : State * Row =
+    let events = Collections.Generic.List<string>()
+    let actions = Collections.Generic.List<string>()
+    // 1. 史実の日付の出来事（鉄道以外）
+    let mutable s = s
+    for ch in w.Chains do
+        if ch.Rail.IsNone then
+            let mutable go = true
+            while go do
+                let n = Map.tryFind ch.Id s.Config |> Option.defaultValue 0
+                if n < ch.Events.Length then
+                    let ev = ch.Events[n]
+                    let done' = applied w s.Config |> List.map _.Id |> Set.ofList
+                    if parseDate ev.Date <= s.Date && ev.Requires |> List.forall done'.Contains then
+                        s <- withConfig w cache (advance w ch.Id s) s
+                        events.Add($"{ch.Name}：{ev.Name}")
+                    else go <- false
+                else go <- false
+    // 2. 行商人
+    let p, stocks, acts = act w s s.Player
+    actions.AddRange acts
     s <- { s with Player = p; Stocks = stocks }
+    // 2b. 実験：エージェントの商人（順に動き、前の商人の売り買いを見てから動く）
+    if not s.Merchants.IsEmpty then
+        let mutable cur = s
+        let ms =
+            [ for m in s.Merchants do
+                  let m', st', _ = act w { cur with Knowledge = s.MerchantKnowledge } m
+                  cur <- { cur with Stocks = st' }
+                  yield m' ]
+        s <- { cur with Merchants = ms }
     // 3. 町の在庫を1日進める（流れの記録は進める前の在庫で取る）
     let flows = flowsToday w s
     let stocks =
@@ -420,8 +459,44 @@ let step (w: World) (cache: Collections.Generic.Dictionary<Config, Analysis.Conf
                 let towns = s.Player.Known |> Map.toList |> List.groupBy (fun ((t, _), _) -> t)
                 let ages = towns |> List.map (fun (_, xs) -> xs |> List.map (fun (_, k) -> s.Day - k.AsOf) |> List.min)
                 if ages.IsEmpty then "—" else $"{towns.Length} 町・平均 {List.averageBy float ages:F0} 日前"
-            else "" }
+            else ""
+          MerchantMoney = s.Merchants |> List.sumBy _.Money
+          MerchantsBroke = s.Merchants |> List.filter (fun m -> m.Money < 0.0) |> List.length }
     { s with Date = s.Date.AddDays 1; Day = s.Day + 1; History = List.truncate 90 (s.Stocks :: s.History) }, row
+
+/// 実験の設定：見えない商人をエージェントにするとき。
+type AgentSetup =
+    { Count: int
+      Knowledge: Knowledge
+      Outfit: string
+      Money: float
+      /// 町どうしの流れを残すか（false ならエージェントだけが町どうしの物を動かす）
+      KeepInnerFlows: bool }
+
+let runWith (w: World) (knowledge: Knowledge) (agents: AgentSetup option) (date: DateOnly) (town: string) (moneyAtStart: float) (days: int) : Row list =
+    let cache = Collections.Generic.Dictionary<Config, Analysis.ConfigResult>(HashIdentity.Structural)
+    let s0 =
+        match agents with
+        | None -> { start w cache date town moneyAtStart with Knowledge = knowledge }
+        | Some a ->
+            let s = start w cache date town moneyAtStart
+            let s =
+                if a.KeepInnerFlows then s
+                else
+                    cache.Clear()
+                    // 町どうしの流れを消した系に組み直す（在庫は流れのある平衡から始める＝それまでの世界）
+                    { (withConfig w cache s.Config { s with InnerFlows = false }) with Stocks = s.Stocks }
+            let towns = s.Result.State.Towns |> Set.toList
+            let outfit = w.Player.Outfits |> List.find (fun o -> o.Id = a.Outfit)
+            { s with
+                Knowledge = knowledge
+                MerchantKnowledge = a.Knowledge
+                Merchants =
+                  [ for i in 0 .. a.Count - 1 ->
+                        { Money = a.Money; Town = towns[i % towns.Length]; Outfit = outfit; Cargo = None; Trip = None; Known = Map.empty } ] }
+    (s0, [ 1..days ])
+    ||> List.mapFold (fun s _ -> let s', row = step w cache s in row, s')
+    |> fst
 
 let run (w: World) (knowledge: Knowledge) (date: DateOnly) (town: string) (moneyAtStart: float) (days: int) : Row list =
     let cache = Collections.Generic.Dictionary<Config, Analysis.ConfigResult>(HashIdentity.Structural)
