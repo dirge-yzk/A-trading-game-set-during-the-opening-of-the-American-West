@@ -232,18 +232,28 @@ let plan (w: World) (lookup: Trip.CellLookup) (money: float) (rig: Rig) (aboard:
       Feasible = cashOk (fun _ -> 0.0) (fun _ -> 0.0) (fun _ -> 0.0) && Array.forall2 (fun l c -> l <= c + 1e-6) load cap }
 
 /// 今いる町から、寄る所を最大 maxStops か所まで並べた道筋を全て作る。
-/// 次に寄る所は、その町から近い順に width か所（同じ町には2度寄らない・usable で選んだ町だけ）。
-let routes (shortest: string -> Map<string, Trip.Path>) (usable: string -> bool) (here: string) (maxStops: int) (width: int) =
+/// 次に寄る所の候補は、その町から近い順に near か所と、残りから見込み（score）の大きい順に wide か所（同じ町には2度寄らない・usable で選んだ町だけ）。
+/// 近い順だけだと、鉄道で近くなった（けれど値段の差が運賃まで縮んだ）町が候補を埋め、陸路の先の儲かる町が外れてしまう。
+let routesBy (shortest: string -> Map<string, Trip.Path>) (usable: string -> bool) (score: string -> string -> Trip.Path -> float)
+             (here: string) (maxStops: int) (near: int) (wide: int) =
     let rec go (stops: string list) (paths: Trip.Path list) depth =
         [ if not paths.IsEmpty then yield List.rev stops, List.rev paths
           if depth < maxStops then
               let cur = List.head stops
-              let next =
+              let cands =
                   shortest cur
                   |> Map.toList
                   |> List.filter (fun (t, _) -> t <> cur && not (List.contains t stops) && usable t)
-                  |> List.sortBy (fun (t, p) -> p.Days, t)
-                  |> List.truncate width
-              for t, p in next do
+              let byDays = cands |> List.sortBy (fun (t, p) -> p.Days, t) |> List.truncate near
+              let byScore =
+                  cands
+                  |> List.filter (fun (t, _) -> not (byDays |> List.exists (fun (u, _) -> u = t)))
+                  |> List.sortBy (fun (t, p) -> -(score cur t p), t)
+                  |> List.truncate wide
+              for t, p in byDays @ byScore do
                   yield! go (t :: stops) (p :: paths) (depth + 1) ]
     go [ here ] [] 0
+
+/// 近い順に width か所だけを候補にする版。
+let routes (shortest: string -> Map<string, Trip.Path>) (usable: string -> bool) (here: string) (maxStops: int) (width: int) =
+    routesBy shortest usable (fun _ _ _ -> 0.0) here maxStops width 0
