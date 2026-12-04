@@ -12,8 +12,12 @@
  // 服と靴の傷み 約 $5–10/月（推定）＝ $0.25/日。渡し船や有料の橋は UP 沿いの値段が分からないので入れていない。
  "personalPerDay": 0.25,
  "waterLbPerDay": 8,
- // 噂の伝わる速さ（戦場の霧のとき）。陸路は駅馬車と旅人の速さ（1日 約 100 マイル・仮）、鉄道は列車（仮）。
- "news": { "trailMilesPerDay": 100, "railMilesPerDay": 400 },
+ // 知らせの伝わる速さ（戦場の霧のとき）。
+ //   新聞の値段の欄：陸路は駅馬車と郵便の速さ（1日 約 100 マイル・仮）、鉄道は列車（仮）。
+ //   隣の町の噂：陸路は行き交う荷馬車隊や旅人が運ぶ（1日 約 20 マイル＝荷馬車の速さ・仮）。鉄道の沿線は列車の客が運ぶ（railMilesPerDay）。
+ //     噂は断片的：基準の値段から rumorMinShare 以上ずれた財のうち、ずれの大きい rumorGoods 個だけが「高い／安い」で届く（数字は無い）。
+ //     行商人は「高い」を基準の値段 × (1 + rumorGuessShare)、「安い」を × (1 − rumorGuessShare) と見込む（仮）。
+ "news": { "trailMilesPerDay": 100, "railMilesPerDay": 400, "rumorMilesPerDay": 20, "rumorGoods": 2, "rumorMinShare": 0.1, "rumorGuessShare": 0.2 },
  "outfits": [
   { "id": "mule2", "name": "ラバ2頭の軽い荷馬車", "parts": { "light_wagon": 1, "mule": 2 } },
   { "id": "mule4", "name": "ラバ4頭の軽い荷馬車", "parts": { "light_wagon": 1, "mule": 4 } },

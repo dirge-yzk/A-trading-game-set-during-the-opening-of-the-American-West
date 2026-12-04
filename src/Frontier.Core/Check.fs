@@ -31,7 +31,10 @@ type Report =
     member r.RhoPerDay = r.Rho ** float r.SubSteps
 
 let domain (sys: System) : string -> I =
-    let m = sys.Cells |> List.map (fun c -> c.Var, make c.Floor c.Ceil) |> Map.ofList
+    let m =
+        (sys.Cells |> List.map (fun c -> c.Var, make c.Floor c.Ceil))
+        @ (sys.Params |> Array.toList |> List.map (fun p -> p.Var, make p.Lo p.Hi))
+        |> Map.ofList
     fun v ->
         match Map.tryFind v m with
         | Some i -> i
@@ -44,8 +47,9 @@ let check (sys: System) : Report =
         [ for c in sys.Cells do
               if c.K <= 0.0 || c.K > 1.0 then yield $"{c.Town}：回復の速さ k={c.K:g} が (0,1] の外"
               let d = analyze dom (rawUpdate sys c)
+              // 在庫に対する傾きだけを見る（季節・出来事の倍率は在庫でないので単調性の対象外）
               for KeyValue(v, di) in d.D do
-                  if di.Lo < 0.0 then
+                  if di.Lo < 0.0 && townOf.ContainsKey v then
                       let who = if v = c.Var then "自分の在庫" else $"{townOf[v]} の在庫"
                       yield $"{c.Town}：{who}に対する傾きの下限 {di.Lo:g} < 0（単調性が破れる）" ]
     let colBound (c: Cell) =

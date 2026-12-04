@@ -46,7 +46,11 @@ type Cell =
       /// 野営地の充足率が 0 から 1 に上がる在庫の幅（Market.build の注）
       Ramp: float
       Price: Expr
-      Local: Expr }
+      Local: Expr
+      /// 目標在庫の倍率（季節・出来事）の変数と、その幅。倍率が動かない町は None で幅は (1, 1)
+      Param: string option
+      PLo: float
+      PHi: float }
 
 type Endpoint =
     | Inner of town: string
@@ -62,7 +66,24 @@ type Flow =
       /// 輸送費（1 単位あたりのドル）
       Cost: float
       /// 正なら A→B、負なら B→A の 1 日の流量
-      Expr: Expr }
+      Expr: Expr
+      /// 陸路の流れの倍率（冬・道の閉鎖）の変数と、その上限。動かない流れは None で上限 1
+      Param: string option
+      FHi: float }
+
+/// 値が幅の中で動く定数（季節・出来事）。式の中では変数として書き、静的な検査は幅の全体で行う。
+/// 平衡（普段の在庫）は全ての倍率が 1 のときの物。
+type ParamSpec =
+    /// その町の目標在庫の倍率
+    | TargetParam of town: string
+    /// その流れ（運び方 "trail" / "rail" と、道＝街道の Id の列）の倍率
+    | FlowParam of mode: string * routes: string list
+
+type Param =
+    { Var: string
+      Spec: ParamSpec
+      Lo: float
+      Hi: float }
 
 type System =
     { Good: Good
@@ -73,7 +94,9 @@ type System =
       Updates: (float[] -> float)[]
       Floors: float[]
       /// 1日の刻みの数
-      SubSteps: int }
+      SubSteps: int
+      /// 幅の中で動く定数。Updates は「在庫の並び（Vars）の後ろにこれの値を並べた配列」を読む
+      Params: Param[] }
 
 let varOf (town: string) = "S:" + town
 
@@ -90,6 +113,63 @@ let private satisfaction (floor: float) (ramp: float) (s: Expr) =
 
 /// 野営地の充足率（0〜1）の点の値。
 let satisfactionAt (c: Cell) (s: float) = min 1.0 (max 0.0 ((s - c.Floor) / c.Ramp))
+
+// ── 季節と出来事の倍率の幅 ──────────────────────────────────────────────
+/// 正の幅どうしの積
+let private mulRange (a: float, b: float) (c: float, d: float) = a * c, b * d
+/// 倍率の幅に 1（季節も出来事も無いとき）を含める
+let private withOne (lo: float, hi: float) = min 1.0 lo, max 1.0 hi
+
+/// 月ごとの値（各月の15日の値）を、日付の値に線形に補う（12月と1月の間もつなぐ）。
+let monthly (vals: float list) (date: System.DateOnly) : float =
+    let a = Array.ofList vals
+    let mid (y: int, m: int) = System.DateOnly(y, m, 15).DayNumber
+    let y, m = date.Year, date.Month
+    let (y0, m0), (y1, m1) =
+        if date.Day >= 15 then (y, m), (if m = 12 then (y + 1, 1) else (y, m + 1))
+        else (if m = 1 then (y - 1, 12) else (y, m - 1)), (y, m)
+    let d0, d1 = mid (y0, m0), mid (y1, m1)
+    let f = float (date.DayNumber - d0) / float (d1 - d0)
+    a[m0 - 1] * (1.0 - f) + a[m1 - 1] * f
+
+/// 季節の財の「where」がその町に当たるか
+let seasonApplies (where: string) (supply: float) =
+    match where with
+    | "producers" -> supply > 1.0
+    | "consumers" -> supply <= 1.0
+    | _ -> true
+
+/// 出来事の目標在庫の倍率がその町・財に当たるか
+let shockHits (sh: Shock) (g: Good) (town: string) =
+    sh.TargetFactor.IsSome
+    && (sh.Towns.IsEmpty || List.contains town sh.Towns)
+    && (if sh.Goods.IsEmpty then g.IsCargo else List.contains g.Id sh.Goods)
+
+/// 出来事の、その運び方（"trail" / "rail"）の流れの倍率（その道の列に当たらなければ None）
+let shockFlow (sh: Shock) (mode: string) (routes: string list) =
+    let f = if mode = "rail" then sh.RailFactor else sh.TrailFactor
+    if f.IsSome && routes |> List.exists (fun r -> List.contains r sh.Routes) then f else None
+
+/// その町・財の目標在庫の倍率の幅（季節と、重なりうる全ての出来事の積・1 を含む）
+let targetRange (w: World) (g: Good) (town: string) (supply: float) =
+    let seasonal =
+        w.Variation.Seasons.Goods
+        |> List.filter (fun sg -> sg.Good = g.Id && seasonApplies sg.Where supply)
+        |> List.map (fun sg -> withOne (List.min sg.Months, List.max sg.Months))
+    let shocks =
+        w.Variation.Shocks
+        |> List.filter (fun sh -> shockHits sh g town)
+        |> List.map (fun sh -> withOne (sh.TargetFactor.Value.Min, sh.TargetFactor.Value.Max))
+    seasonal @ shocks |> List.fold mulRange (1.0, 1.0)
+
+/// 流れの倍率の幅（陸路は冬の倍率も。重なりうる全ての道の閉鎖の積・1 を含む）
+let flowRange (w: World) (mode: string) (routes: string list) =
+    let tf = w.Variation.Seasons.TrailFlow
+    let season = if mode = "rail" then (1.0, 1.0) else withOne (List.min tf, List.max tf)
+    w.Variation.Shocks
+    |> List.choose (fun sh -> shockFlow sh mode routes)
+    |> List.map (fun r -> withOne (r.Min, r.Max))
+    |> List.fold mulRange season
 
 /// その形で使える区間：鉄道が開いていれば鉄道、無ければ陸路。
 let activeLeg (st: State) (r: Route) : (string * Leg) option =
@@ -140,18 +220,24 @@ let build (w: World) (st: State) (g: Good) (subSteps: int) (normal: Map<string, 
               let ramp = max (ref' - floor) (camps town |> List.sumBy (fun (q, d) -> q * d))
               // 回復：普段の在庫からのずれの「遅い割合」はそのまま、残りは ± 幅 × 普段 で頭打ち。
               // 傾きは常に −k·遅い割合 〜 −k の間（単調で縮む）。普段の近くでは直線の式と同じ
+              // 季節・出来事の倍率 P：目標と普段の在庫をそろって P 倍にする（その町の平衡が P 倍に動く）
+              let pLo, pHi = targetRange w g town m.Supply
+              let pVar = if pLo = 1.0 && pHi = 1.0 then None else Some("P:T:" + town)
+              let withP (e: Expr) = match pVar with Some v -> e *. Var v | None -> e
               let n, recovery =
                   match normal |> Option.bind (Map.tryFind town) with
                   | Some n ->
-                      let dev = k n -. s
-                      n, k (target - n) +. k slow *. dev +. k (1.0 - slow) *. clamp (-band * n) (band * n) dev
-                  | None -> target, k target -. s
+                      let dev = withP (k n) -. s
+                      let bnd = withP (k (band * n))
+                      n, withP (k (target - n)) +. k slow *. dev +. k (1.0 - slow) *. Min(Max(dev, Neg bnd), bnd)
+                  | None -> target, withP (k target) -. s
               let local = s +. k (k' * dt) *. recovery -. k (camp * dt) *. satisfaction floor ramp s
               yield
                   { Town = town; Var = varOf town; Ref = ref'; Target = target; Floor = floor; Ceil = nan
                     P0 = p0; Eps = g.Elasticity; K = k'; Normal = n
                     Band = (if normal.IsSome then band else infinity); Slow = slow; Camp = camp; Ramp = ramp
-                    Price = priceExpr p0 ref' g.Elasticity s; Local = local } ]
+                    Price = priceExpr p0 ref' g.Elasticity s; Local = local
+                    Param = pVar; PLo = pLo; PHi = pHi } ]
     let cellOf = basic |> List.map (fun c -> c.Town, c) |> Map.ofList
     let endpoint (id: string) =
         if cellOf.ContainsKey id then Some(Inner id)
@@ -286,9 +372,14 @@ let build (w: World) (st: State) (g: Good) (subSteps: int) (normal: Map<string, 
                               let dev = dz -. k fn
                               k fn +. k slow *. dev +. k (1.0 - slow) *. clamp (-b) b dev
                           | None -> dz
+                      // 陸路の流れには冬と道の閉鎖の倍率がかかる（鉄道の通しの流れにはかからない）
+                      let fLo, fHi = flowRange w mode routes
+                      let fVar = if fLo = 1.0 && fHi = 1.0 then None else Some($"P:F:{mode}:" + String.concat "+" routes)
+                      let e = k (gg * dt) *. resp
                       yield
                           { Route = String.concat "+" routes; Mode = mode; A = ea; B = eb; G = gg; Cost = cost
-                            Expr = k (gg * dt) *. resp } ]
+                            Expr = (match fVar with Some v -> e *. Var v | None -> e)
+                            Param = fVar; FHi = fHi } ]
     // 不変の定義域の上端：入ってくる流れの上限 I_max を使い、上端 = 目標 + I_max / k。
     // 相手の価格は床で最大、自分の価格は 0 以上、なので入る流れ ≤ G·max(0, 相手の最大価格 − 輸送費)。
     let maxPrice ep =
@@ -303,16 +394,18 @@ let build (w: World) (st: State) (g: Good) (subSteps: int) (normal: Map<string, 
                 |> List.sumBy (fun f ->
                     let other = if f.A = Inner c.Town then Some f.B elif f.B = Inner c.Town then Some f.A else None
                     match other with
-                    | Some o -> f.G * max 0.0 (maxPrice o - f.Cost)
+                    | Some o -> f.G * f.FHi * max 0.0 (maxPrice o - f.Cost)
                     | None -> 0.0)
             // 在庫の上限：回復で減る量が流れ込む量の最大を上回る在庫。
             // 普段 n から x 上で ψ(x) ≥ D（D = 流れ込む最大 / k + 目標 − n）なら、その上では在庫は増えない。
             // 幅の外では回復が遅いので、その分だけ上限が高くなる。直線の式（幅 = ∞）なら 上限 = 目標 + 流れ込む最大 / k
+            // 倍率 P の幅の全体で成り立つように：目標と普段の差は不利な端、頭打ちの幅は一番狭い端（幅が狭いほど上限は高い）
             let reach =
-                let d = max 0.0 (inflowMax / c.K + c.Target - c.Normal)
-                let b = c.Band * c.Normal
+                let gap = c.Target - c.Normal
+                let d = max 0.0 (inflowMax / c.K + gap * (if gap > 0.0 then c.PHi else c.PLo))
+                let b = c.Band * c.Normal * c.PLo
                 if d <= b then d else b + (d - b) / c.Slow
-            { c with Ceil = max (max c.Target c.Ref) (c.Normal + reach) })
+            { c with Ceil = max (max (c.Target * c.PHi) c.Ref) (c.Normal * c.PHi + reach) })
     let rawOf (c: Cell) =
         flows
         |> List.fold
@@ -322,12 +415,26 @@ let build (w: World) (st: State) (g: Good) (subSteps: int) (normal: Map<string, 
                 else acc)
             c.Local
     let vars = cells |> List.map _.Var |> Array.ofList
-    let index = vars |> Array.mapi (fun i v -> v, i) |> Map.ofArray
+    let pars =
+        [ for c in cells do
+              match c.Param with
+              | Some v -> yield { Var = v; Spec = TargetParam c.Town; Lo = c.PLo; Hi = c.PHi }
+              | None -> ()
+          for f in flows do
+              match f.Param with
+              | Some v ->
+                  let routes = f.Route.Split('+') |> List.ofArray
+                  yield { Var = v; Spec = FlowParam(f.Mode, routes); Lo = fst (flowRange w f.Mode routes); Hi = f.FHi }
+              | None -> () ]
+        |> List.distinctBy _.Var
+        |> Array.ofList
+    let index = Array.append vars (pars |> Array.map _.Var) |> Array.mapi (fun i v -> v, i) |> Map.ofArray
     { Good = g; Cells = cells; Flows = flows
       Vars = vars
       Updates = cells |> List.map (fun c -> compile (fun v -> index[v]) (rawOf c)) |> Array.ofList
       Floors = cells |> List.map _.Floor |> Array.ofList
-      SubSteps = subSteps }
+      SubSteps = subSteps
+      Params = pars }
 
 /// 町 i の更新式（床で切る前）。
 let rawUpdate (sys: System) (c: Cell) : Expr =
@@ -339,20 +446,29 @@ let rawUpdate (sys: System) (c: Cell) : Expr =
             else acc)
         c.Local
 
-/// 1刻みの更新（式の木を読む版。解析した物と同じ式であることの確認用）。
+/// 1刻みの更新（式の木を読む版。解析した物と同じ式であることの確認用）。倍率は全て 1。
 let stepByTree (sys: System) (s: Map<string, float>) : Map<string, float> =
-    let env v = s[v]
+    let env (v: string) = if v.StartsWith "P:" then 1.0 else s[v]
     sys.Cells
     |> List.map (fun c -> c.Var, max c.Floor (eval env (rawUpdate sys c)))
     |> Map.ofList
 
-/// 1刻みの更新（速い版）。配列の並びは sys.Vars。
-let stepArray (sys: System) (s: float[]) : float[] =
-    Array.init s.Length (fun i -> max sys.Floors[i] (sys.Updates[i] s))
+/// 全ての倍率が 1（季節も出来事も無い）の値の並び
+let nominal (sys: System) = Array.create sys.Params.Length 1.0
+
+/// 1刻みの更新（速い版）。配列の並びは sys.Vars、pv は sys.Params の並びの倍率の値。
+let stepArrayWith (sys: System) (pv: float[]) (s: float[]) : float[] =
+    let x = if pv.Length = 0 then s else Array.append s pv
+    Array.init s.Length (fun i -> max sys.Floors[i] (sys.Updates[i] x))
+
+/// 1刻みの更新（倍率は全て 1）。
+let stepArray (sys: System) (s: float[]) : float[] = stepArrayWith sys (nominal sys) s
 
 /// 1日の更新。プレイヤーの売買などの外からの入力は呼ぶ側が在庫に足してから渡す。
-let stepDay (sys: System) (s: float[]) : float[] =
+let stepDayWith (sys: System) (pv: float[]) (s: float[]) : float[] =
     let mutable x = s
     for _ in 1 .. sys.SubSteps do
-        x <- stepArray sys x
+        x <- stepArrayWith sys pv x
     x
+
+let stepDay (sys: System) (s: float[]) : float[] = stepDayWith sys (nominal sys) s

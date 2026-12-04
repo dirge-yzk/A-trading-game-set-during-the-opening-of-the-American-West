@@ -91,7 +91,8 @@ let emptyStats = { HauledLb = 0.0; ConsignDone = 0; ConsignLate = 0; ConsignFees
 type Leg = { From: string; To: string; Days: float }
 
 /// 知っている在庫（＝値段）と、それがいつの物か（ターンの番号）
-type Known = { Stock: float; AsOf: int }
+/// 知っている在庫。Exact が false なら噂（「高い／安い」から見込んだ在庫）
+type Known = { Stock: float; AsOf: int; Exact: bool }
 
 type Player =
     { Money: float
@@ -165,7 +166,68 @@ type State =
       History: Map<string, Map<string, float>> list
       /// 過去の世界の形と鉄道の工事の進み（新しい順・新聞の鉄道の報の元）
       RailHistory: (Config * Map<string, float>) list
-      Features: Features }
+      Features: Features
+      /// このゲームの出来事（始まる日・終わる日・強さは乱数で決めた物）
+      Shocks: ShockRun list }
+
+/// 1つのゲームで起きる出来事：史実の出来事に、始まり・長さ・強さの乱数を当てた物。
+and ShockRun =
+    { Shock: Shock
+      Start: DateOnly
+      End: DateOnly
+      /// 目標在庫の倍率・陸路と鉄道の流れの倍率（その出来事に無い効きは 1）
+      Target: float
+      Trail: float
+      Rail: float }
+
+/// 出来事の始まり・長さ・強さを、種から決める（同じ種なら同じゲームになる）。
+let drawShocks (w: World) (seed: int) : ShockRun list =
+    let rng = Random(seed)
+    let pick (r: Range option) = match r with Some r -> r.Min + (r.Max - r.Min) * rng.NextDouble() | None -> 1.0
+    [ for sh in w.Variation.Shocks do
+          let start = DateOnly.ParseExact(sh.Date, "yyyy-MM-dd").AddDays(rng.Next(-sh.DateJitterDays, sh.DateJitterDays + 1))
+          let days = sh.DurationDays + rng.Next(-sh.DurationJitterDays, sh.DurationJitterDays + 1)
+          let target = pick sh.TargetFactor
+          let trail = pick sh.TrailFactor
+          let rail = pick sh.RailFactor
+          yield { Shock = sh; Start = start; End = start.AddDays days; Target = target; Trail = trail; Rail = rail } ]
+
+/// その日に効いている出来事
+let activeShocks (s: State) = s.Shocks |> List.filter (fun r -> r.Start <= s.Date && s.Date < r.End)
+
+/// その日の、系の倍率の値（Market.System.Params の並び）。季節 × 効いている出来事。
+let paramValues (w: World) (s: State) (good: Good) (sys: Market.System) : float[] =
+    let act = activeShocks s
+    sys.Params
+    |> Array.map (fun p ->
+        let v =
+            match p.Spec with
+            | Market.TargetParam town ->
+                let supply =
+                    w.Towns |> List.tryFind (fun t -> t.Id = town) |> Option.bind (Market.marketOf good) |> Option.map _.Supply |> Option.defaultValue 1.0
+                let season =
+                    w.Variation.Seasons.Goods
+                    |> List.filter (fun sg -> sg.Good = good.Id && Market.seasonApplies sg.Where supply)
+                    |> List.fold (fun a sg -> a * Market.monthly sg.Months s.Date) 1.0
+                act |> List.filter (fun r -> Market.shockHits r.Shock good town) |> List.fold (fun a r -> a * r.Target) season
+            | Market.FlowParam(mode, routes) ->
+                let season = if mode = "rail" then 1.0 else Market.monthly w.Variation.Seasons.TrailFlow s.Date
+                act
+                |> List.filter (fun r -> (Market.shockFlow r.Shock mode routes).IsSome)
+                |> List.fold (fun a r -> a * (if mode = "rail" then r.Rail else r.Trail)) season
+        min p.Hi (max p.Lo v))
+
+/// 行商人が旅に使う世界の形：鉄道の倍率がある出来事（雪の封鎖など）の間は、その道の鉄道に乗れない
+let travelState (s: State) : Config.State =
+    let closed = activeShocks s |> List.filter (fun r -> r.Shock.RailFactor.IsSome) |> List.collect (fun r -> r.Shock.Routes) |> Set.ofList
+    if closed.IsEmpty then s.Result.State
+    else { s.Result.State with RailOpen = Set.difference s.Result.State.RailOpen closed }
+
+/// 式を読むときの値：在庫と、その日の倍率
+let private envOf (w: World) (s: State) (g: string) (sys: Market.System) =
+    let pv = paramValues w s (w.Goods |> List.find (fun x -> x.Id = g)) sys
+    let pm = Array.zip (sys.Params |> Array.map _.Var) pv |> Map.ofArray
+    fun (v: string) -> if v.StartsWith "P:" then pm[v] else s.Stocks[g][v.Substring 2]
 
 let private townName (w: World) id = w.Towns |> List.tryFind (fun t -> t.Id = id) |> Option.map _.Name |> Option.defaultValue id
 let private goodOf (w: World) id = w.Goods |> List.find (fun g -> g.Id = id)
@@ -204,33 +266,59 @@ let fogLookup (s: State) (here: string) : Trip.CellLookup =
             | None -> Some(c, c.Ref)
         | None -> None
 
-/// 今いる町の値段を見て、隣の町の噂を聞く。噂は「距離 / 噂の速さ」日前の在庫。
-let private observe (w: World) (s: State) (p: Player) : Player =
+/// 今いる町の値段を見て、隣の町の噂を聞く。
+/// 噂は「道のり / 噂の速さ」日前の物で、断片的：基準の値段から大きくずれた財の上位いくつかが「高い／安い」で届くだけ（data/player.json の注）。
+/// 新しい知らせが古い知らせを置き換える（同じ日なら、正確な値段が噂に勝つ）。
+let private observe (w: World) (s: State) (p: Player) : Player * string list =
     let here = p.Town
+    let nw = w.Player.News
     let mutable known = p.Known
-    let learn town good stock asOf =
+    let heard = Collections.Generic.List<string>()
+    let learn town good stock asOf exact =
         match Map.tryFind (town, good) known with
-        | Some k when k.AsOf >= asOf -> ()
-        | _ -> known <- Map.add (town, good) { Stock = stock; AsOf = asOf } known
+        | Some k when k.AsOf > asOf || (k.AsOf = asOf && (k.Exact || not exact)) -> ()
+        | _ -> known <- Map.add (town, good) { Stock = stock; AsOf = asOf; Exact = exact } known
     for KeyValue(g, towns) in s.Stocks do
         match Map.tryFind here towns with
-        | Some st -> learn here g st s.Day
+        | Some st -> learn here g st s.Day true
         | None -> ()
     for r in w.Routes do
         let other = if r.A = here then Some r.B elif r.B = here then Some r.A else None
-        match other, Market.activeLeg s.Result.State r with
+        match other, Market.activeLeg (travelState s) r with
         | Some o, Some(mode, leg) when s.Result.State.Towns.Contains o ->
-            let speed = if mode = "rail" then w.Player.News.RailMilesPerDay else w.Player.News.TrailMilesPerDay
+            let speed = if mode = "rail" then nw.RailMilesPerDay else nw.RumorMilesPerDay
             let lag = max 1 (int (ceil (float (leg.Miles / speed))))
             match List.tryItem lag s.History with  // History[0] は今日の朝の在庫
             | Some past ->
-                for KeyValue(g, towns) in past do
-                    match Map.tryFind o towns with
-                    | Some st -> learn o g st (s.Day - lag)
-                    | None -> ()
+                let devs =
+                    [ for KeyValue(g, towns) in past do
+                          if (goodOf w g).IsCargo then
+                              match Map.tryFind o towns, cellOf s g o with
+                              | Some st, Some(c, _) ->
+                                  let ratio = Market.priceAt c st / c.P0
+                                  if abs (ratio - 1.0) >= nw.RumorMinShare then yield g, c, ratio
+                              | _ -> () ]
+                    |> List.sortByDescending (fun (g, _, ratio) -> abs (log ratio), g)
+                    |> List.truncate nw.RumorGoods
+                let items =
+                    [ for g, c, ratio in devs do
+                          let high = ratio > 1.0
+                          let guess = if high then 1.0 + nw.RumorGuessShare else 1.0 - nw.RumorGuessShare
+                          // 見込みの値段：基準の値段 × guess。ただし前に知っていた値段がもっと噂の向きにずれていれば、そちらを残す
+                          // （「高い」と聞いても、前から基準の倍だった物を安いと思い直さない）。ボットの読み方で、ゲームの決まりではない
+                          let byRumor = c.Ref * guess ** (-1.0 / c.Eps)
+                          let est =
+                              match Map.tryFind (o, g) known with
+                              | Some k when high -> min k.Stock byRumor
+                              | Some k -> max k.Stock byRumor
+                              | None -> byRumor
+                          learn o g est (s.Day - lag) false
+                          let word = if high then "高い" else "安い"
+                          yield $"{(goodOf w g).Name}が{word}" ]
+                if not items.IsEmpty then heard.Add($"{townName w o}（{lag} 日前）：" + String.concat "・" items)
             | None -> ()
         | _ -> ()
-    { p with Known = known }
+    { p with Known = known }, List.ofSeq heard
 
 /// 形が変わったら系を組み直す。新しくできた町の在庫は、新しい形の平衡から始める
 /// （目標在庫から始めると、開いた日だけ値段が飛んで、すぐ崩れる）。
@@ -275,7 +363,7 @@ let private prices (w: World) (s: State) =
 /// その日の見えない商人の流れ（1刻みの流量 × 刻みの数で1日に直した近似）。
 let private flowsToday (w: World) (s: State) =
     [ for KeyValue(g, gr) in s.Result.Goods do
-          let env (v: string) = s.Stocks[g][v.Substring 2]
+          let env = envOf w s g gr.System
           for f in gr.System.Flows do
               let q = Expr.eval env f.Expr * float gr.System.SubSteps
               let name ep = match ep with Market.Inner t -> t | Market.Outer e -> e
@@ -296,7 +384,8 @@ let start (w: World) (cache: Collections.Generic.Dictionary<Config, Analysis.Con
           Knowledge = Omniscient
           History = []
           RailHistory = []
-          Features = allFeatures }
+          Features = allFeatures
+          Shocks = [] }
     let s = withConfig w cache c empty
     let steady =
         s.Result.Goods
@@ -327,7 +416,7 @@ let offersAt (w: World) (s: State) (town: string) : Route.Offer list =
     [ for KeyValue(g, gr) in s.Result.Goods do
           let good = goodOf w g
           if good.IsCargo then
-              let env (v: string) = s.Stocks[g][v.Substring 2]
+              let env = envOf w s g gr.System
               for fl in gr.System.Flows do
                   match fl.Mode, fl.A, fl.B with
                   | "trail", Market.Inner a, Market.Inner b ->
@@ -345,6 +434,7 @@ let offersAt (w: World) (s: State) (town: string) : Route.Offer list =
                   | _ -> () ]
 
 /// 噂の伝わる日数：今いる町から各町まで、陸路と鉄道の噂の速さで一番早く届く日数（切り上げ・最低 1 日）。
+
 let newsLag (w: World) (st: Config.State) (from: string) : Map<string, int> =
     let speed mode = float (if mode = "rail" then w.Player.News.RailMilesPerDay else w.Player.News.TrailMilesPerDay)
     let edges =
@@ -568,11 +658,22 @@ let private actLive (w: World) (s: State) (p0: Player) : Player * Map<string, Ma
         stats (fun st -> { st with Miles = st.Miles + (path.Legs |> List.sumBy _.Miles); IdleDays = 0 })
         p <- { p with Money = p.Money - (c.Fixed - c.FoodCost) - freight; Trip = Some({ From = here; To = next; Days = path.Days }, days); Route = Some(pl, k + 1) }
         actions.Add($"→ {townName w next}へ出発（{via}・{days} 日・旅費 {money (c.Fixed - c.FoodCost + freight)}）")
+    // 着いてみて、予定の買いが見積もりより 1 割以上高ければ（噂が外れていたなど）、残りの道筋を捨てて選び直す
+    let staleAt (pl: Route.RoutePlan) k =
+        let food = Trip.provisionsPerDay w (rig ()) |> List.map fst |> Set.ofList
+        pl.Buys |> Map.exists (fun (g, kk) q ->
+            kk = k && not (food.Contains g)
+            && (match cellOf (sCur ()) g here, Map.tryFind (g, k) pl.BuyEst with
+                | Some(c, st), Some est -> Trip.buyCost c st q > est * 1.1
+                | _ -> false))
     match p.Trip, p.Route with
     | Some _, _ -> ()
-    | None, Some(pl, k) when k < pl.Paths.Length ->
+    | None, Some(pl, k) when k < pl.Paths.Length && not (staleAt pl k) ->
         // 道筋の途中の寄る所：予定どおり（値段は見て、知っている値段を新しくする）
-        if s.Knowledge = Fog then p <- observe w (sCur ()) p
+        if s.Knowledge = Fog then
+            let p2, heard = observe w (sCur ()) p
+            p <- p2
+            if not heard.IsEmpty then actions.Add("噂を聞く：" + String.concat "／" heard)
         sellAt pl k
         buyAndGo pl k []
     | None, route ->
@@ -581,7 +682,10 @@ let private actLive (w: World) (s: State) (p0: Player) : Player * Map<string, Ma
         | Some(pl, k) -> sellAt pl k
         | None -> ()
         p <- { p with Route = None }
-        if s.Knowledge = Fog then p <- observe w (sCur ()) p
+        if s.Knowledge = Fog then
+            let p2, heard = observe w (sCur ()) p
+            p <- p2
+            if not heard.IsEmpty then actions.Add("噂を聞く：" + String.concat "／" heard)
         // 情報を買う（霧のとき）：新聞と電信
         if s.Knowledge = Fog && feat.Info then
             let st = s.Result.State
@@ -594,8 +698,8 @@ let private actLive (w: World) (s: State) (p0: Player) : Player * Map<string, Ma
                         match Map.tryFind town towns with
                         | Some stock ->
                             match Map.tryFind (town, g) known with
-                            | Some kk when kk.AsOf >= s.Day - lag -> ()
-                            | _ -> known <- Map.add (town, g) { Stock = stock; AsOf = s.Day - lag } known
+                            | Some kk when kk.AsOf > s.Day - lag || (kk.AsOf = s.Day - lag && kk.Exact) -> ()
+                            | _ -> known <- Map.add (town, g) { Stock = stock; AsOf = s.Day - lag; Exact = true } known
                         | None -> ()
                     p <- { p with Known = known }
                 | None -> ()
@@ -622,7 +726,16 @@ let private actLive (w: World) (s: State) (p0: Player) : Player * Map<string, Ma
                                           if b > 0.0 then yield $"鉄道の工事「{ev.Name}」あと {fmt (float ev.TrackMiles - b)} マイル（{lag} 日前の報）"
                                   | None -> ()
                           | None -> () ]
-                actions.Add($"新聞を買う {money (float news.NewspaperPrice)}：{lags.Count - 1} 町の値段" + (if railNews.IsEmpty then "" else "・" + String.concat "・" railNews))
+                // 出来事の報：出来事の場所（町か、道の両端）から届くまでの日数だけ遅れて載り、終わってからも同じだけ載り続ける
+                let shockNews =
+                    [ for r in s.Shocks do
+                          let places =
+                              if not r.Shock.Towns.IsEmpty then r.Shock.Towns
+                              else w.Routes |> List.filter (fun x -> List.contains x.Id r.Shock.Routes) |> List.collect (fun x -> [ x.A; x.B ])
+                          let lag = places |> List.choose (fun t -> Map.tryFind t lags) |> function [] -> 7 | xs -> List.min xs
+                          if r.Start.AddDays lag <= s.Date && s.Date < r.End.AddDays lag then yield $"「{r.Shock.Text}」" ]
+                let extra = railNews @ shockNews
+                actions.Add($"新聞を買う {money (float news.NewspaperPrice)}：{lags.Count - 1} 町の値段" + (if extra.IsEmpty then "" else "・" + String.concat "・" extra))
             let offices = telegraphOffices w st
             // 電信は1通 $2。所持金が薄いうちは問い合わせない（序盤の仕入れの元手を削るため）
             if offices.Contains here && p.Money >= 150.0 then
@@ -634,7 +747,7 @@ let private actLive (w: World) (s: State) (p0: Player) : Player * Map<string, Ma
                     |> List.sortBy (fun t -> near[t].Days, t)
                     |> List.truncate 6
                     |> List.filter (fun t ->
-                        let ages = p.Known |> Map.toList |> List.filter (fun ((tt, _), _) -> tt = t) |> List.map (fun (_, kk) -> s.Day - kk.AsOf)
+                        let ages = p.Known |> Map.toList |> List.filter (fun ((tt, _), kk) -> tt = t && kk.Exact) |> List.map (fun (_, kk) -> s.Day - kk.AsOf)
                         ages.IsEmpty || List.min ages > 10)
                     |> List.truncate 2
                 for t in asked do
@@ -675,7 +788,7 @@ let private actLive (w: World) (s: State) (p0: Player) : Player * Map<string, Ma
                 match memo.TryGetValue((pm, t)) with
                 | true, x -> x
                 | _ ->
-                    let x = Trip.shortestPathsBy pm w cur.Result.State rig t
+                    let x = Trip.shortestPathsBy pm w (travelState cur) rig t
                     memo[(pm, t)] <- x
                     x
             // 町どうしの道は、鉄道を使う道と陸路だけの道のうち「旅費 ＋ 日数 × 待つ1日の費用」の小さい方
@@ -799,7 +912,7 @@ let private actLive (w: World) (s: State) (p0: Player) : Player * Map<string, Ma
             let fetch =
                 match p.Stored with
                 | Some st when st.Town <> here ->
-                    Trip.shortestPathsBy Trip.RailOnly w cur.Result.State rig here
+                    Trip.shortestPathsBy Trip.RailOnly w (travelState cur) rig here
                     |> Map.tryFind st.Town
                     |> Option.map (fun path -> Route.plan w lookup p.Money rig aboard [] [ here; st.Town ] [ path ])
                     |> Option.filter (fun pl -> pl.Feasible)
@@ -870,7 +983,8 @@ let step (w: World) (cache: Collections.Generic.Dictionary<Config, Analysis.Conf
         |> Map.map (fun g gr ->
             let sys = gr.System
             let arr = sys.Vars |> Array.map (fun v -> s.Stocks[g][v.Substring 2])
-            Array.zip (sys.Vars |> Array.map (fun v -> v.Substring 2)) (Market.stepDay sys arr) |> Map.ofArray)
+            let pv = paramValues w s (goodOf w g) sys
+            Array.zip (sys.Vars |> Array.map (fun v -> v.Substring 2)) (Market.stepDayWith sys pv arr) |> Map.ofArray)
     s <- { s with Stocks = stocks }
     // 4. 鉄道の工事
     let railLog = Collections.Generic.List<string>()
@@ -933,9 +1047,10 @@ let step (w: World) (cache: Collections.Generic.Dictionary<Config, Analysis.Conf
         History = List.truncate 90 (s.Stocks :: s.History)
         RailHistory = List.truncate 90 ((s.Config, s.Built) :: s.RailHistory) }, row
 
-let run (w: World) (knowledge: Knowledge) (features: Features) (date: DateOnly) (town: string) (moneyAtStart: float) (days: int) : Row list =
+/// seed：出来事の乱数の種（同じ種なら同じゲーム）
+let run (w: World) (knowledge: Knowledge) (features: Features) (seed: int) (date: DateOnly) (town: string) (moneyAtStart: float) (days: int) : Row list =
     let cache = Collections.Generic.Dictionary<Config, Analysis.ConfigResult>(HashIdentity.Structural)
-    let s0 = { start w cache date town moneyAtStart with Knowledge = knowledge; Features = features }
+    let s0 = { start w cache date town moneyAtStart with Knowledge = knowledge; Features = features; Shocks = drawShocks w seed }
     (s0, [ 1..days ])
     ||> List.mapFold (fun s _ -> let s', row = step w cache s in row, s')
     |> fst

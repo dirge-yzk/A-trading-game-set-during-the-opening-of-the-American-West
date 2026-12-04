@@ -221,7 +221,13 @@ type Contract =
 /// 噂（ほかの町の値段）が伝わる速さ。隣の町の値段が「距離 / 速さ」日前のものとして届く。
 type NewsSpec =
     { TrailMilesPerDay: float<mi / day>
-      RailMilesPerDay: float<mi / day> }
+      RailMilesPerDay: float<mi / day>
+      /// 隣の町の噂が陸路を伝わる速さ（data/player.json の注）
+      RumorMilesPerDay: float<mi / day>
+      /// 噂に乗る財の数・乗るずれの下限・行商人の見込みのずれ
+      RumorGoods: int
+      RumorMinShare: float
+      RumorGuessShare: float }
 
 /// 町に泊まる日の費用：食事 = 旅の食料をその町の値段で買った額 × 倍率（下宿や食堂の手間賃）、それに宿代。
 type TownStay =
@@ -277,6 +283,49 @@ type Services =
       /// 資産の少ない順
       Endings: Ending list }
 
+/// 値の幅（乱数で引く値や、季節で動く値の下限と上限）
+type Range = { Min: float; Max: float }
+
+/// 季節ごとの財の需要・供給：目標在庫の倍率を月ごとに（1月〜12月、各月の15日の値。間は線形に補う）。
+/// 倍率が 1 より小さい月は、在庫が減る＝需要が増える（燃料の冬など）。大きい月は出回る（収穫など）。
+type SeasonalGood =
+    { Good: string
+      /// all：全ての町／producers：作る町（自給の度合い > 1）／consumers：外から要る町（自給の度合い ≤ 1）
+      Where: string
+      Months: float list
+      Note: string option }
+
+type Seasons =
+    { /// 見えない商人の陸路の流れの倍率（月ごと。冬は平原の荷馬車が止まる）
+      TrailFlow: float list
+      Goods: SeasonalGood list }
+
+/// 史実の値段の揺れ（出来事）。始まる日・続く日数・強さは、ゲームごとに幅の中から乱数で決まる（暗記されないため）。
+/// 世界の更新式は強さの幅の全体で静的に検査するので、どの強さを引いても縮小と単調性の保証は残る。
+type Shock =
+    { Id: string
+      Name: string
+      /// 史実の始まりの日
+      Date: string
+      /// 始まりの日のずれの幅（± 日）
+      DateJitterDays: int
+      DurationDays: int
+      DurationJitterDays: int
+      /// 目標在庫の倍率がかかる町（空なら全ての町）と財（空なら全ての積荷の財）
+      Towns: string list
+      Goods: string list
+      TargetFactor: Range option
+      /// 陸路・鉄道の流れの倍率がかかる道（街道の Id）
+      Routes: string list
+      TrailFactor: Range option
+      /// 鉄道の流れ（見えない商人）の倍率。これがある出来事の間は、その道の鉄道に行商人も乗れない（雪の封鎖など）
+      RailFactor: Range option
+      /// 新聞に載る文
+      Text: string
+      Note: string option }
+
+type Variation = { Seasons: Seasons; Shocks: Shock list }
+
 type World =
     { Goods: Good list
       Towns: Town list
@@ -287,4 +336,5 @@ type World =
       Buffalo: BuffaloRegion list
       Player: Player
       Contracts: Contract list
-      Services: Services }
+      Services: Services
+      Variation: Variation }

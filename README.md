@@ -24,8 +24,10 @@ dotnet run --project src/Frontier.Report
 dotnet run --project src/Frontier.Report -c Release -- play
 ```
 
-行商人の自動操作で 1865〜1871 年を通しで回し、`reports/playthrough.md`・`fog.md`（噂の遅れの有り無し）・`features.md`（運送・情報・預ける・引退の入り切り）を出します（数分）。
-`-- early` は始めの所持金を変えて序盤を回し、`reports/early.md` を出します。シミュレーションは調整のためで、正しさの保証は上の検査が受け持ちます。
+行商人の自動操作で 1865〜1871 年を通しで回し、`reports/playthrough.md`・`fog.md`（神の目線との比べ）・`features.md`（運送・情報・預ける・引退の入り切り）を出します（数分）。
+`-- early` は始めの所持金を変えて序盤を回し、`reports/early.md` を出します。
+`-- seeds` は乱数の種を変えて回し、季節と史実の出来事（`data/variations.json`。時期と強さはゲームごとに乱数で決まる）の効きを `reports/seeds.md` に出します。
+シミュレーションは調整のためで、正しさの保証は上の検査が受け持ちます（季節と出来事の倍率の幅の全体で検査します）。
 
 ```bash
 dotnet test

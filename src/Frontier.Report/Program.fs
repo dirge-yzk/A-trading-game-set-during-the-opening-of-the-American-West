@@ -380,6 +380,72 @@ let featuresReport (w: World) (runs: (string * Sim.Row list) list) =
         line $"| {y} | {money (rs |> List.sumBy _.ConsignFee)} | {taken} | {money (rs |> List.sumBy _.InfoSpent)} | {railDays} |"
     sb.ToString()
 
+/// 種（乱数）ごとの出来事と資産、季節と出来事で値段がどう揺れるか。
+let seedsReport (w: World) (seeds: int list) (runs: (int * string * Sim.Row list) list) (flat: Sim.Row list) =
+    let sb = StringBuilder()
+    let line (s: string) = sb.AppendLine s |> ignore
+    line "# 種ごとの違い（季節と史実の出来事）"
+    line ""
+    line "出来事の始まる日・続く日数・強さは、ゲームごとの種で幅の中から引く（`data/variations.json`）。種を変えて同じ行商人（自動の操作）を回した。"
+    line "強さは目標在庫の倍率（1 より小さいと品不足で値が上がる）か、流れの倍率（陸路・鉄道。小さいほど止まる）。生成：`dotnet run --project src/Frontier.Report -c Release -- seeds`"
+    line ""
+    line "## 出来事の時期と強さ"
+    line ""
+    line ("| 出来事 | 史実の始まり | " + (seeds |> List.map (fun s -> $"種 {s}") |> String.concat " | ") + " |")
+    line ("|---|---|" + (seeds |> List.map (fun _ -> "---|") |> String.concat ""))
+    let draws = seeds |> List.map (fun s -> Sim.drawShocks w s)
+    for sh in w.Variation.Shocks do
+        let cells =
+            draws |> List.map (fun d ->
+                let r = d |> List.find (fun r -> r.Shock.Id = sh.Id)
+                let strength =
+                    [ if sh.TargetFactor.IsSome then yield $"目標 ×{f2 r.Target}"
+                      if sh.TrailFactor.IsSome then yield $"陸路 ×{f2 r.Trail}"
+                      if sh.RailFactor.IsSome then yield $"鉄道 ×{f2 r.Rail}" ]
+                $"{date r.Start}〜{date r.End}・" + String.concat "・" strength)
+        line ($"| {sh.Name} | {sh.Date} | " + String.concat " | " cells + " |")
+    line ""
+    line "## 年末の資産"
+    line ""
+    let names = runs |> List.map (fun (_, n, _) -> n) |> List.distinct
+    for n in names do
+        line $"### {n}"
+        line ""
+        let mine = runs |> List.filter (fun (_, m, _) -> m = n)
+        let years = mine |> List.collect (fun (_, _, rows) -> rows |> List.map _.Date.Year) |> List.distinct |> List.sort
+        line ("| 年 | " + (mine |> List.map (fun (s, _, _) -> $"種 {s}") |> String.concat " | ") + " |")
+        line ("|---|" + (mine |> List.map (fun _ -> "---|") |> String.concat ""))
+        for y in years do
+            let cols = mine |> List.map (fun (_, _, rows) -> rows |> List.filter (fun r -> r.Date.Year = y) |> List.tryLast |> Option.map (fun r -> money r.NetWorth) |> Option.defaultValue "")
+            line ($"| {y} | " + String.concat " | " cols + " |")
+        line ""
+    // 季節と出来事の値段の揺れ：種 1 の霧・全部なしと、季節も出来事も無い世界（同じ操作）の、月の平均の値段
+    let pairs = [ "denver", "grain"; "denver", "flour"; "salt_lake", "flour"; "cheyenne", "coal"; "fort_laramie", "robes"; "omaha", "robes" ]
+    let (_, _, varied) = runs |> List.find (fun (s, n, _) -> s = List.head seeds && n = "霧・全部なし")
+    let monthly (rows: Sim.Row list) (key: string * string) =
+        rows
+        |> List.choose (fun r -> Map.tryFind key r.Prices |> Option.map (fun p -> (r.Date.Year, r.Date.Month), p))
+        |> List.groupBy fst
+        |> List.map (fun (k, xs) -> k, List.averageBy snd xs)
+        |> Map.ofList
+    line $"## 月ごとの値段（種 {List.head seeds}・霧・全部なし。「なし」は季節も出来事も無い世界で同じ操作）"
+    line ""
+    line "行商人の売り買いでも値段は動くので、差の全てが季節と出来事の効きではない。"
+    line ""
+    line ("| 月 | " + (pairs |> List.map (fun (t, g) -> $"{townName w t}の{goodName w g} | なし") |> String.concat " | ") + " |")
+    line ("|---|" + (pairs |> List.map (fun _ -> "---|---|") |> String.concat ""))
+    let mv = pairs |> List.map (monthly varied)
+    let mf = pairs |> List.map (monthly flat)
+    let months = mv |> List.collect (fun m -> m |> Map.keys |> List.ofSeq) |> List.distinct |> List.sort
+    for (y, m) in months do
+        let cells =
+            List.map2 (fun (a: Map<int * int, float>) (b: Map<int * int, float>) ->
+                let v = Map.tryFind (y, m) a |> Option.map f2 |> Option.defaultValue ""
+                let u = Map.tryFind (y, m) b |> Option.map f2 |> Option.defaultValue ""
+                v + " | " + u) mv mf
+        line ($"| {y}-{m:D2} | " + String.concat " | " cells + " |")
+    sb.ToString()
+
 let playCsv (w: World) (rows: Sim.Row list) =
     let sb = StringBuilder()
     let q (s: string) = "\"" + s.Replace("\"", "\"\"") + "\""
@@ -409,11 +475,34 @@ let main argv =
                 moneys
                 |> List.toArray
                 |> Array.Parallel.map (fun m ->
-                    let last = List.last (Sim.run w k f start "omaha" m days)
+                    let last = List.last (Sim.run w k f 1 start "omaha" m days)
                     m, last.NetWorth, last.Retired.IsSome)
                 |> List.ofArray)
         Directory.CreateDirectory outDir |> ignore
         File.WriteAllText(Path.Combine(outDir, "early.md"), earlyReport w start moneys results)
+        eprintfn "%d ms" sw.ElapsedMilliseconds
+        0
+    elif argv.Length > 0 && argv[0] = "seeds" then
+        // dotnet run --project src/Frontier.Report -- seeds [種の数] [データ] [出力]
+        let n = if argv.Length > 1 then int argv[1] else 5
+        let dataDir = if argv.Length > 2 then argv[2] else "data"
+        let outDir = if argv.Length > 3 then argv[3] else "reports"
+        let w = Data.load dataDir
+        let start = DateOnly(1865, 7, 1)
+        let days = DateOnly(1872, 1, 1).DayNumber - start.DayNumber
+        let seeds = [ 1 .. n ]
+        let sw = Diagnostics.Stopwatch.StartNew()
+        let jobs = [ for s in seeds do for name, k, f in [ featureConfigs[0]; featureConfigs[1] ] do yield s, name, k, f ]
+        let runs = jobs |> List.toArray |> Array.Parallel.map (fun (s, name, k, f) -> s, name, Sim.run w k f s start "omaha" 300.0 days) |> List.ofArray
+        // 季節も出来事も無い世界（全ての月の倍率 1・出来事なし）
+        let flatW =
+            { w with
+                Variation =
+                    { Seasons = { TrailFlow = List.replicate 12 1.0; Goods = [] }
+                      Shocks = [] } }
+        let flat = Sim.run flatW Sim.Fog Sim.noFeatures 1 start "omaha" 300.0 days
+        Directory.CreateDirectory outDir |> ignore
+        File.WriteAllText(Path.Combine(outDir, "seeds.md"), seedsReport w seeds runs flat)
         eprintfn "%d ms" sw.ElapsedMilliseconds
         0
     elif argv.Length > 0 && argv[0] = "play" then
@@ -426,7 +515,7 @@ let main argv =
         let sw = Diagnostics.Stopwatch.StartNew()
         // 調べるとき：START_MONEY で始めの所持金を変える（既定 $300）
         let startMoney = match Environment.GetEnvironmentVariable "START_MONEY" with null | "" -> 300.0 | v -> float v
-        let go k f = Sim.run w k f start "omaha" startMoney days
+        let go k f = Sim.run w k f 1 start "omaha" startMoney days
         // 比べる回し方：全部あり・全部なし・1つずつ足した物（霧）と、神の目線（全部あり）
         let configs = featureConfigs
         let runs =

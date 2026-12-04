@@ -42,8 +42,11 @@ let ``保証の見張り：単調・縮小・定義域の不変を乱数の点�
         for KeyValue(_, gr) in r.Goods do
             let sys = gr.System
             if not sys.Cells.IsEmpty then
-                let F = Market.stepArray sys
-                for _ in 1 .. 30 do
+                for i in 1 .. 30 do
+                    // 季節・出来事の倍率も幅の中から引く（1 回目は幅の下端、2 回目は上端）。保証は倍率を止めた1日ごとの写像について
+                    let pv =
+                        sys.Params |> Array.map (fun p -> if i = 1 then p.Lo elif i = 2 then p.Hi else p.Lo + rnd.NextDouble() * (p.Hi - p.Lo))
+                    let F = Market.stepArrayWith sys pv
                     let s = randomIn rnd sys
                     let t = randomIn rnd sys
                     let fs, ft = F s, F t
@@ -57,6 +60,22 @@ let ``保証の見張り：単調・縮小・定義域の不変を乱数の点�
                     let u = Array.map2 max s t
                     let fu = F u
                     Array.iteri (fun i x -> Assert.True(fu[i] >= x - 1e-9, $"{sys.Good.Id}：単調性が破れた")) fs
+
+[<Fact>]
+let ``出来事の時期と強さは種ごとに違い、幅の中に収まる`` () =
+    let w = world.Value
+    let runs = [ for seed in 1 .. 20 -> Sim.drawShocks w seed ]
+    for sh in w.Variation.Shocks do
+        let mine = runs |> List.map (List.find (fun r -> r.Shock.Id = sh.Id))
+        let starts = mine |> List.map _.Start |> List.distinct
+        Assert.True(sh.DateJitterDays = 0 || starts.Length > 1, $"{sh.Id}：始まりの日が種で変わらない")
+        let h = DateOnly.ParseExact(sh.Date, "yyyy-MM-dd")
+        for r in mine do
+            Assert.True(abs (r.Start.DayNumber - h.DayNumber) <= sh.DateJitterDays, $"{sh.Id}：始まりがずれの幅の外")
+            Assert.True(abs ((r.End.DayNumber - r.Start.DayNumber) - sh.DurationDays) <= sh.DurationJitterDays, $"{sh.Id}：長さが幅の外")
+            match sh.TargetFactor with
+            | Some f -> Assert.InRange(r.Target, f.Min, f.Max)
+            | None -> Assert.Equal(1.0, r.Target)
 
 [<Fact>]
 let ``木を読む更新と速い更新は同じ値を返す`` () =

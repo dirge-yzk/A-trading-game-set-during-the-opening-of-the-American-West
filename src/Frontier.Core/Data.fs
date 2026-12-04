@@ -112,6 +112,42 @@ let validate (w: World) : string list =
       if sv.Endings.IsEmpty then yield "引退の結末が無い"
       elif sv.Endings.Head.MinWorth > 0.0<usd> then yield "一番下の結末は資産 0 から"
       if sv.Endings |> List.pairwise |> List.exists (fun (a, b) -> a.MinWorth >= b.MinWorth) then yield "引退の結末が資産の少ない順でない"
+      let v = w.Variation
+      let months name (xs: float list) =
+          [ if xs.Length <> 12 then yield $"{name} の月ごとの値が 12 個でない"
+            if xs |> List.exists (fun x -> x <= 0.0) then yield $"{name} の月ごとの値が正でない" ]
+      yield! months "陸路の流れの季節" v.Seasons.TrailFlow
+      for sg in v.Seasons.Goods do
+          if not (goods.Contains sg.Good) then yield $"季節の財 {sg.Good} が無い"
+          if not (List.contains sg.Where [ "all"; "producers"; "consumers" ]) then yield $"季節の財 {sg.Good} の where が不正：{sg.Where}"
+          yield! months $"季節の財 {sg.Good}" sg.Months
+      let range name (r: Range option) =
+          match r with
+          | Some r when r.Min <= 0.0 || r.Max < r.Min -> [ $"{name} の幅が不正" ]
+          | _ -> []
+      for sh in v.Shocks do
+          for t in sh.Towns do
+              if not (towns.Contains t) then yield $"出来事 {sh.Id} の町 {t} が無い"
+          for g in sh.Goods do
+              if not (goods.Contains g) then yield $"出来事 {sh.Id} の財 {g} が無い"
+          for r in sh.Routes do
+              if not (routes.Contains r) then yield $"出来事 {sh.Id} の道 {r} が無い"
+          if sh.TargetFactor.IsNone && sh.TrailFactor.IsNone && sh.RailFactor.IsNone then yield $"出来事 {sh.Id} に効きが無い"
+          if (sh.TrailFactor.IsSome || sh.RailFactor.IsSome) && sh.Routes.IsEmpty then yield $"出来事 {sh.Id} の道の効きに道が無い"
+          if sh.DurationDays < 1 || sh.DurationJitterDays < 0 || sh.DateJitterDays < 0 || sh.DurationJitterDays >= sh.DurationDays then
+              yield $"出来事 {sh.Id} の日数が不正"
+          yield! range $"出来事 {sh.Id} の目標の倍率" sh.TargetFactor
+          yield! range $"出来事 {sh.Id} の陸路の倍率" sh.TrailFactor
+          yield! range $"出来事 {sh.Id} の鉄道の倍率" sh.RailFactor
+          match sh.RailFactor with
+          | Some r when r.Max > 1.0 -> yield $"出来事 {sh.Id} の鉄道の倍率は 1 以下（止める向きだけ）"
+          | _ -> ()
+          match System.DateOnly.TryParseExact(sh.Date, "yyyy-MM-dd") with
+          | true, _ -> ()
+          | _ -> yield $"出来事 {sh.Id} の日付が不正"
+      let nw = w.Player.News
+      if nw.RumorMilesPerDay <= 0.0<mi/day> || nw.RumorGoods < 0 || nw.RumorMinShare < 0.0 || nw.RumorGuessShare < 0.0 || nw.RumorGuessShare >= 1.0 then
+          yield "噂の値が不正"
       if w.Player.Ration.IsEmpty then yield "旅の食料が無い"
       for KeyValue(g, q) in w.Player.Ration do
           if not (goods.Contains g) then yield $"旅の食料の財 {g} が無い"
@@ -159,7 +195,8 @@ let load (dir: string) : World =
           Buffalo = read dir "buffalo.json"
           Player = read dir "player.json"
           Contracts = read dir "contracts.json"
-          Services = read dir "services.json" }
+          Services = read dir "services.json"
+          Variation = read dir "variations.json" }
     match validate w with
     | [] -> w
     | errs -> failwithf "データの参照の誤り：\n  %s" (String.concat "\n  " errs)

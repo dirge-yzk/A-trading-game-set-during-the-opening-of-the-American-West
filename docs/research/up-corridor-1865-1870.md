@@ -245,7 +245,7 @@ Coordinates come from model knowledge (see Method). Population figures are from 
 | Flour | Denver | $24 | per 100 lb | Oct 1864 | https://usgennet.org/usa/ne/topic/resources/OLLibrary/OLStage/olsp0161.htm (search summary) | medium | Raids along the Platte in Aug 1864 cut the supply road. |
 | Flour | Denver | $15–20 | per 100 lb | spring 1865 | https://losthistory.net/over-land/costs.html (from Frank Root, *The Overland Stage to California*, 1901) | medium | Root: "almost fabulous prices". |
 | Flour | Denver | $20 | per sack | "at one time", c. 1865 | https://usgennet.org/usa/ne/topic/resources/OLLibrary/OLStage/olsp0161.htm | low-medium | Sack size not stated (often 50 or 100 lb). |
-| Flour | La Porte, CO | $25–28 | per sack | 1865 | https://search.library.wisc.edu/digital/ASGEQXGU45CAP383/text/APJNQDIPC7AFHU9E | medium | Army letter. |
+| Flour | La Porte, CO | $25–28 | per sack | 1864 (letter dated 1864-08-30; earlier listed as 1865, corrected per price-events-and-seasons.md) | https://search.library.wisc.edu/digital/ASGEQXGU45CAP383/text/APJNQDIPC7AFHU9E | medium | Colorado Superintendency letter, not Army. Before the game window. |
 | Flour, the famous "$45/100 lb" peak | Denver | UNKNOWN | | 1865 | — | — | Not confirmed. Do not use without a source. |
 | Potatoes | Denver | $15 | per bushel | spring 1865 | https://losthistory.net/over-land/costs.html | medium | |
 | Corn | Denver | $10 | per bushel | spring 1865 | same | medium | |

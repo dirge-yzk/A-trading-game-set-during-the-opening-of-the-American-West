@@ -1,0 +1,133 @@
+// 季節と、史実の値段の揺れ（出来事）。世界の更新式には「幅の中で動く倍率」として入り、静的な検査は幅の全体で行う。
+// 季節：月ごとの値（各月の15日の値。間は線形に補う）。目標在庫の倍率が 1 より小さい月は在庫が減る＝その財が要る（燃料の冬など）。
+// 出来事：始まる日・続く日数・強さは、ゲームごとに幅の中から乱数で決まる（暗記されないため）。
+// 値の出典と確かさは docs/research/price-events-and-seasons.md（§ はその節）。どの記録も「値段がどれだけ動いたか」はほぼ書いていないので、
+// 強さの幅は全て推定（§1.0 の 1864 年の封鎖の型：道が閉じると運賃 2–3 倍・主食 3–4 倍、を上限の目安にした）。
+{
+ "seasons": {
+  // 見えない商人の陸路の流れの倍率（1月〜12月）。牛の大きな隊は 5〜11 月、ラバの隊は 4 月から。冬はラバ・急行・短い区間だけ（§2.1、中-低）
+  "trailFlow": [ 0.2, 0.2, 0.3, 0.6, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 0.7, 0.3 ],
+  "goods": [
+   { "good": "lumber", "where": "all", "months": [ 0.8, 0.85, 0.9, 1.0, 1.05, 1.05, 1.05, 1.05, 1.05, 1.0, 0.9, 0.85 ], "note": "薪：11〜3 月に燃やす（§2.5、推定）" },
+   { "good": "coal", "where": "all", "months": [ 0.8, 0.85, 0.9, 1.0, 1.05, 1.05, 1.05, 1.05, 1.05, 1.0, 0.9, 0.85 ], "note": "11〜3 月に燃やす（§2.5、推定）" },
+   { "good": "grain", "where": "consumers", "months": [ 0.9, 0.85, 0.8, 0.8, 0.9, 1.05, 1.05, 1.05, 1.05, 1.0, 0.95, 0.9 ], "note": "冬は草が無く家畜に飼料が要る。最も足りないのは新しい草の前の 3〜5 月（§2.5、推定）" },
+   { "good": "grain", "where": "producers", "months": [ 0.95, 0.9, 0.9, 0.9, 0.9, 0.9, 0.95, 1.1, 1.2, 1.15, 1.05, 1.0 ], "note": "収穫は 7 月下旬〜8 月（Utah、中。Colorado は同じと推定）。秋に出回る（§2.4）" },
+   { "good": "flour", "where": "producers", "months": [ 1.0, 0.95, 0.95, 0.9, 0.9, 0.9, 0.9, 1.0, 1.15, 1.15, 1.1, 1.05 ], "note": "収穫の後に製粉して出回る（§2.4、推定）" },
+   { "good": "robes", "where": "producers", "months": [ 1.15, 1.2, 1.2, 1.15, 1.0, 0.9, 0.85, 0.85, 0.85, 0.9, 0.95, 1.05 ], "note": "冬（11〜3 月）に取った皮が 12〜4 月に交易所へ出る（§2.6、旬は高・月は推定）" },
+   { "good": "robes", "where": "consumers", "months": [ 0.95, 0.95, 1.0, 1.1, 1.2, 1.15, 1.0, 0.95, 0.9, 0.9, 0.9, 0.95 ], "note": "春に東へ運ばれ、4〜6 月に東の入口に多い（§2.6、推定）" }
+  ]
+ },
+ "shocks": [
+  {
+   "id": "platte_raids_1865",
+   "name": "Platte 路と Overland Trail の襲撃",
+   "date": "1865-07-26", "dateJitterDays": 20,
+   "durationDays": 75, "durationJitterDays": 25,
+   "towns": [ "fort_laramie", "julesburg", "denver" ], "goods": [ "grain", "flour" ],
+   "targetFactor": { "min": 0.75, "max": 0.95 },
+   "routes": [ "julesburg_laramiefort", "laramiefort_bridger", "julesburg_bridger", "kearny_julesburg", "julesburg_denver" ],
+   "trailFactor": { "min": 0.3, "max": 0.7 },
+   "text": "Platte Bridge で戦い。North Platte 沿いと Overland Trail の荷車隊が襲われ、陸軍が飼料と小麦粉を買い集めている",
+   "note": "§1.1：出来事は高（1865-07-26、Oregon Trail は 1865-05-30 に閉鎖）、値段は不明。陸軍の飼料の買い付け（Denver・Laramie）から飼料と小麦粉の目標を下げた。強さは推定"
+  },
+  {
+   "id": "kearny_convoys_1866",
+   "name": "Fort Kearny の隊列の規則",
+   "date": "1866-06-01", "dateJitterDays": 30,
+   "durationDays": 120, "durationJitterDays": 30,
+   "towns": [], "goods": [],
+   "routes": [ "omaha_kearny", "kearny_julesburg", "kearny_northplatte" ],
+   "trailFactor": { "min": 0.6, "max": 0.9 },
+   "text": "Fort Kearny で、荷車 20 台・武装した男 30 人に満たない隊は西へ通さないとの命令。隊がそろうまで足止め",
+   "note": "§1.2：命令の年は中-低。遅れだけで値段は不明なので、Platte 路の流れを少し弱めるだけにした"
+  },
+  {
+   "id": "snow_nebraska_1867",
+   "name": "Nebraska の UP 線の雪の封鎖",
+   "date": "1867-03-05", "dateJitterDays": 15,
+   "durationDays": 14, "durationJitterDays": 7,
+   "towns": [], "goods": [],
+   "routes": [ "omaha_kearny", "kearny_northplatte" ],
+   "railFactor": { "min": 0.05, "max": 0.3 },
+   "text": "吹雪で Omaha と North Platte の間の線路が雪に埋まった。列車は止まっている",
+   "note": "§1.5a：中。数日〜数週間（不明）。鉄道の流れを止め、その間は行商人も汽車に乗れない"
+  },
+  {
+   "id": "hancock_war_1867",
+   "name": "Hancock の戦争",
+   "date": "1867-05-15", "dateJitterDays": 20,
+   "durationDays": 120, "durationJitterDays": 30,
+   "towns": [], "goods": [],
+   "routes": [ "denver_east", "julesburg_denver", "kearny_julesburg", "northplatte_julesburg" ],
+   "trailFactor": { "min": 0.4, "max": 0.8 },
+   "text": "平原で Cheyenne と Sioux の襲撃が続き、Smoky Hill 路の駅馬車が止まった。Platte 路の隊も護衛を待っている",
+   "note": "§1.3：出来事は中-高（1867-04-19 に始まり、Smoky Hill の休止は 1867-06）。値段は不明。陸路の流れだけを弱めた"
+  },
+  {
+   "id": "raids_colorado_1868",
+   "name": "Kansas と Colorado 東部の襲撃",
+   "date": "1868-08-10", "dateJitterDays": 15,
+   "durationDays": 70, "durationJitterDays": 20,
+   "towns": [], "goods": [],
+   "routes": [ "denver_east", "julesburg_denver" ],
+   "trailFactor": { "min": 0.3, "max": 0.7 },
+   "text": "Denver から 20 マイルの所まで襲撃。Smoky Hill 路と South Platte 沿いの荷車隊が動けない",
+   "note": "§1.4：出来事は高（1868-08）、値段は不明。Denver へ入る陸路の流れを弱めた"
+  },
+  {
+   "id": "grasshoppers_1868",
+   "name": "Utah のバッタ",
+   "date": "1868-07-15", "dateJitterDays": 20,
+   "durationDays": 300, "durationJitterDays": 45,
+   "towns": [ "salt_lake", "ogden" ], "goods": [ "grain", "flour" ],
+   "targetFactor": { "min": 0.6, "max": 0.85 },
+   "routes": [],
+   "text": "バッタが Utah の畑を食い尽くした。Morgan・Summit・Wasatch の郡ではほとんどの穀物が取られた",
+   "note": "§1.6：出来事は中-高。値段は不明（被害の前の 1868-06 は小麦粉が「とても安い」）。次の収穫（1869 年夏）まで小麦粉と飼料の目標を下げた"
+  },
+  {
+   "id": "boycott_1868",
+   "name": "外の商人へのボイコット",
+   "date": "1868-10-15", "dateJitterDays": 20,
+   "durationDays": 240, "durationJitterDays": 60,
+   "towns": [ "salt_lake", "ogden" ], "goods": [ "merchandise", "groceries" ],
+   "targetFactor": { "min": 1.05, "max": 1.3 },
+   "routes": [],
+   "text": "教会が、モルモンでない商人から買わないよう呼びかけた。外から来た商人の雑貨や食料品が売れ残っている",
+   "note": "§1.7：中。売れる量が減り、外の商人は値引きして売り払おうとした（1866 年に 23 社が 25% 引きを申し出た）。目標を上げて値を下げた。強さは推定"
+  },
+  {
+   "id": "snow_wyoming_1869",
+   "name": "Laramie と Rawlins の間の雪の封鎖",
+   "date": "1869-02-20", "dateJitterDays": 10,
+   "durationDays": 21, "durationJitterDays": 7,
+   "towns": [], "goods": [],
+   "routes": [ "laramie_greenriver" ],
+   "railFactor": { "min": 0.05, "max": 0.3 },
+   "text": "Laramie と Rawlins の間の切り通しが深さ 25 フィートの雪で埋まった。東行きの客 200 人が Rawlins で足止め",
+   "note": "§1.5b：中（「約 3 週間」は二次資料 1 件）"
+  },
+  {
+   "id": "grasshoppers_1870",
+   "name": "Utah のバッタの再来",
+   "date": "1870-07-01", "dateJitterDays": 20,
+   "durationDays": 240, "durationJitterDays": 45,
+   "towns": [ "salt_lake", "ogden" ], "goods": [ "grain", "flour" ],
+   "targetFactor": { "min": 0.75, "max": 0.95 },
+   "routes": [],
+   "text": "バッタと日照りがまた Utah の畑を襲った。被害は広いが、全滅ではない",
+   "note": "§1.6：中。1868 年より軽い"
+  },
+  {
+   "id": "snow_wyoming_1871",
+   "name": "Wyoming の UP 線の雪の封鎖",
+   "date": "1871-12-10", "dateJitterDays": 15,
+   "durationDays": 120, "durationJitterDays": 30,
+   "towns": [], "goods": [],
+   "routes": [ "cheyenne_laramie", "laramie_greenriver", "greenriver_ogden" ],
+   "railFactor": { "min": 0.05, "max": 0.3 },
+   "text": "Wyoming の高原を吹雪が襲い、Cheyenne から西の線路が雪に埋まった。客車が Laramie の先で閉じ込められている",
+   "note": "§1.5c：中（期間の長さ）。1872-04 まで。ゲームの最後の月にかかる"
+  }
+ ]
+}
