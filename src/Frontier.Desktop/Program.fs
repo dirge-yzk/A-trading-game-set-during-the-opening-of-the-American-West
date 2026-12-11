@@ -8,6 +8,7 @@ open Avalonia.Controls
 open Avalonia.Controls.ApplicationLifetimes
 open Avalonia.Layout
 open Avalonia.Media
+open Avalonia.Controls.Shapes
 open Avalonia.Themes.Fluent
 open Frontier.Core
 open Frontier.Core.Model
@@ -26,6 +27,8 @@ type MainWindow() as this =
     let cache = Dictionary<Config.Config, Analysis.ConfigResult>(HashIdentity.Structural)
     let mutable state = { Sim.start world cache (DateOnly(1865, 7, 1)) "omaha" 300. with Knowledge = Sim.Fog; Shocks = Sim.drawShocks world 1 }
     let mutable selected = state.Player.Town
+    let mutable history: string list = []
+    let mutable railReport = ""
     let mutable message = "オマハから旅を始める。"
     let mutable refresh = fun () -> ()
     let name id = world.Towns |> List.find (fun t -> t.Id = id) |> fun t -> t.Name
@@ -33,7 +36,10 @@ type MainWindow() as this =
     let price id = Sim.cellOf state id state.Player.Town |> Option.map (fun (c,s) -> Market.priceAt c s) |> Option.defaultValue 0.
     let weight () = world.Goods |> List.sumBy (fun g -> quantity g.Id * float g.WeightLb)
     let rig () = Sim.currentRig world state.Player
-    let report msg = message <- msg; refresh ()
+    let report msg =
+        message <- msg
+        history <- List.truncate 30 ((string state.Date + "  " + msg) :: history)
+        refresh ()
     let trade id q buy =
         match Sim.cellOf state id state.Player.Town with
         | Some(c, stock) when Double.IsFinite q && q > 0. ->
@@ -56,6 +62,7 @@ type MainWindow() as this =
         let manual _ (s: Sim.State) (p: Sim.Player) = p, s.Stocks, []
         let next, row = Sim.stepWith manual world cache state
         state <- next
+        railReport <- String.concat "\n" row.Rail
         String.concat " / " row.Events
     let wait () =
         let cost = Sim.townDayCost world (rig ()) price
@@ -68,10 +75,40 @@ type MainWindow() as this =
     let towns = StackPanel(Spacing = 3.)
     let status = text 15. ""
     let detail = text 14. ""
+    let map = Canvas(Width = 660., Height = 330., Background = brush "#DED0AF")
+    let marketInfo = StackPanel(Spacing = 6.)
+    let ledger = text 13. ""
     let log = text 13. ""
     let header = text 24. "西部の行商人  /  FRONTIER TRADER"
     let routeInfo = text 14. ""
     let plan () = Trip.shortestPaths world (Sim.travelState state) (rig ()) state.Player.Town |> Map.tryFind selected
+    let getNews (wire: bool) =
+        let svc = world.Services.News
+        let st = state.Result.State
+        let offices = Sim.telegraphOffices world st
+        let here = state.Player.Town
+        let allowed = if wire then selected <> here && offices.Contains here && offices.Contains selected else List.contains here svc.NewspaperTowns
+        let cost = if wire then float svc.TelegraphPerTown else float svc.NewspaperPrice
+        if not allowed || state.Player.Money < cost then report "情報サービスが利用できないか、資金が不足しています。"
+        else
+            let lags = if wire then Map.ofList [selected, 1] else Sim.newsLag world st here
+            let mutable known = state.Player.Known
+            for KeyValue(t, lag) in lags do
+                if t <> here then
+                    match List.tryItem (max 0 (lag - 1)) state.History with
+                    | Some past ->
+                        for KeyValue(g, stocks) in past do
+                            match Map.tryFind t stocks with
+                            | Some stock ->
+                                let day = state.Day - lag
+                                match Map.tryFind (t,g) known with
+                                | Some old when old.AsOf > day -> ()
+                                | _ -> known <- known.Add((t,g), { Stock = stock; AsOf = day; Exact = true })
+                            | None -> ()
+                    | None -> ()
+            let p = state.Player
+            state <- { state with Player = { p with Known = known; Money = p.Money - cost; Stats = { p.Stats with InfoSpent = p.Stats.InfoSpent + cost } } }
+            report ((if wire then "電信 " else "新聞 ") + money cost)
     let travel () =
         match plan () with
         | Some path when selected <> state.Player.Town ->
@@ -115,12 +152,21 @@ type MainWindow() as this =
         grid.Children.Add left
         let center = StackPanel(Spacing = 8., Margin = Thickness(12.))
         center.Children.Add(text 20. "西部の地図 / 交易回廊")
+        center.Children.Add(Viewbox(Child = map, Stretch = Stretch.Uniform, MaxHeight = 330.))
         center.Children.Add detail
+        let infoButtons = StackPanel(Orientation = Orientation.Horizontal, Spacing = 8.)
+        infoButtons.Children.Add(button "新聞を購入" (fun () -> getNews false))
+        infoButtons.Children.Add(button "選択町へ電信" (fun () -> getNews true))
+        center.Children.Add infoButtons
+        center.Children.Add(ScrollViewer(Content = marketInfo, MaxHeight = 200.))
         Grid.SetColumn(center, 1)
         grid.Children.Add center
         let right = StackPanel(Spacing = 8., Margin = Thickness(8.))
         right.Children.Add(text 20. "市場・積荷")
-        right.Children.Add market
+        let tabs = TabControl(MinHeight = 420.)
+        tabs.Items.Add(TabItem(Header = "市場", Content = ScrollViewer(Content = market)))
+        tabs.Items.Add(TabItem(Header = "台帳", Content = ScrollViewer(Content = ledger)))
+        right.Children.Add tabs
         let scroll = ScrollViewer(Content = right)
         Grid.SetColumn(scroll, 2)
         grid.Children.Add scroll
@@ -129,6 +175,7 @@ type MainWindow() as this =
         refresh <- fun () ->
             status.Text <- sprintf "%O  |  %s  |  現金 %s  |  積荷 %.1f / %.0f lb" state.Date (name state.Player.Town) (money state.Player.Money) (weight ()) (float (rig ()).CapacityLb)
             log.Text <- message
+            ledger.Text <- "総資産 " + money (Sim.netWorth world state state.Player) + "\n\n" + String.concat "\n" history
             towns.Children.Clear()
             for t in world.Towns do
                 if state.Result.State.Towns.Contains t.Id then
@@ -137,8 +184,45 @@ type MainWindow() as this =
                 match plan () with
                 | Some p -> sprintf "%s → %s\n約 %d 日" (name state.Player.Town) (name selected) (int (ceil p.Days))
                 | None -> "利用できる経路がありません。"
-            let openLines = world.Routes |> List.filter (fun r -> state.Result.State.RailOpen.Contains r.Id) |> List.map (fun r -> name r.A + " ━ " + name r.B)
+            let openLines = world.Routes |> List.filter (fun r -> state.Result.State.RailOpen.Contains r.Id && (world.Towns |> List.exists (fun t -> t.Id = r.A)) && (world.Towns |> List.exists (fun t -> t.Id = r.B))) |> List.map (fun r -> name r.A + " ━ " + name r.B)
             detail.Text <- "現在地：" + name state.Player.Town + "\n目的地：" + name selected + "\n\n開通済み鉄道\n" + (if openLines.IsEmpty then "未開通" else String.concat "\n" openLines)
+            map.Children.Clear()
+            let active = world.Towns |> List.filter (fun t -> state.Result.State.Towns.Contains t.Id)
+            let minLon = world.Towns |> List.minBy (fun t -> t.Lon) |> fun t -> t.Lon
+            let maxLon = world.Towns |> List.maxBy (fun t -> t.Lon) |> fun t -> t.Lon
+            let minLat = world.Towns |> List.minBy (fun t -> t.Lat) |> fun t -> t.Lat
+            let maxLat = world.Towns |> List.maxBy (fun t -> t.Lat) |> fun t -> t.Lat
+            let point (t: Town) = Point(65. + 530. * (t.Lon-minLon) / max 0.01 (maxLon-minLon), 35. + 245. * (maxLat-t.Lat) / max 0.01 (maxLat-minLat))
+            let pts = active |> List.map (fun t -> t.Id, point t) |> Map.ofList
+            let chosen = plan () |> Option.map (fun p -> p.Legs |> List.map (fun l -> l.Route) |> Set.ofList) |> Option.defaultValue Set.empty
+            for r in world.Routes do
+                match Map.tryFind r.A pts, Map.tryFind r.B pts, Market.activeLeg (Sim.travelState state) r with
+                | Some a, Some b, Some(mode,_) ->
+                    let line = Line(StartPoint = a, EndPoint = b, Stroke = brush (if chosen.Contains r.Id then "#B47735" elif mode = "rail" then "#4B5847" else "#A79571"), StrokeThickness = (if chosen.Contains r.Id || mode = "rail" then 3. else 1.5))
+                    map.Children.Add line
+                | _ -> ()
+            for t in active do
+                let pt = pts[t.Id]
+                let node = button (if t.Id = state.Player.Town then "● " + t.Name else t.Name) (fun () -> selected <- t.Id; refresh ())
+                node.FontSize <- 11.
+                node.Padding <- Thickness(4.,2.)
+                node.Background <- brush (if t.Id = selected then "#C9A66A" else "#F2EAD6")
+                Canvas.SetLeft(node, pt.X - 23.)
+                Canvas.SetTop(node, pt.Y - 10.)
+                map.Children.Add node
+            detail.Text <- detail.Text + "\n" + railReport
+            marketInfo.Children.Clear()
+            marketInfo.Children.Add(text 15. ("相場記録：" + name selected))
+            for g in world.Goods do
+                if g.IsCargo then
+                    match Map.tryFind (selected,g.Id) state.Player.Known, Sim.cellOf state g.Id selected with
+                    | Some k, Some(c,_) when selected <> state.Player.Town ->
+                        let v = Market.priceAt c k.Stock
+                        marketInfo.Children.Add(text 12. (sprintf "%s  %s  /  %d日前" g.Name (money v) (state.Day-k.AsOf)))
+                    | _, Some(c,stock) when selected = state.Player.Town ->
+                        marketInfo.Children.Add(text 12. (g.Name + "  " + money (Market.priceAt c stock)))
+                    | _ -> ()
+            if marketInfo.Children.Count = 1 then marketInfo.Children.Add(text 12. "情報なし。新聞・電信で調べる。")
             market.Children.Clear()
             for g in world.Goods do
                 if g.IsCargo then

@@ -232,3 +232,15 @@ let ``道筋の計画：食料が足り、どの区間も積める重さを超�
                 let lb = w.Goods |> List.sumBy (fun g -> max 0.0 (aboard g.Id) * weight g.Id)
                 let water = (Trip.costs w rig (fun _ -> 1.0) paths[k]).WaterLb
                 Assert.True(lb <= float rig.CapacityLb - water + 1e-6, $"区間 {k} で {lb} ポンド")
+
+[<Fact>]
+let ``手動ターンは自動売買を行わない`` () =
+    let w = world.Value
+    let cache = System.Collections.Generic.Dictionary<Config.Config, Analysis.ConfigResult>(HashIdentity.Structural)
+    let s = Sim.start w cache (DateOnly(1865,7,1)) "omaha" 300.0
+    let manual _ (state: Sim.State) (player: Sim.Player) = player, state.Stocks, []
+    let next, row = Sim.stepWith manual w cache s
+    Assert.Equal(s.Day + 1, next.Day)
+    Assert.Equal(s.Player.Money, next.Player.Money)
+    Assert.True(s.Player.Cargo = next.Player.Cargo)
+    Assert.Empty(row.Actions)

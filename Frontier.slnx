@@ -2,6 +2,7 @@
   <Folder Name="/src/">
     <Project Path="src/Frontier.Core/Frontier.Core.fsproj" />
     <Project Path="src/Frontier.Report/Frontier.Report.fsproj" />
+    <Project Path="src/Frontier.Desktop/Frontier.Desktop.fsproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Frontier.Tests/Frontier.Tests.fsproj" />
