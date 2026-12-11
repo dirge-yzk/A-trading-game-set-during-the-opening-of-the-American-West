@@ -22,6 +22,7 @@
     <Compile Include="Trip.fs" />
     <Compile Include="Route.fs" />
     <Compile Include="Sim.fs" />
+    <Compile Include="Game.fs" />
   </ItemGroup>
 
   <ItemGroup>

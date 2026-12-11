@@ -30,6 +30,15 @@ dotnet run --project src/Frontier.Report -c Release -- play
 シミュレーションは調整のためで、正しさの保証は上の検査が受け持ちます（季節と出来事の倍率の幅の全体で検査します）。
 
 ```bash
+dotnet build src/Frontier.Play -c Release
+./play.sh game.sav new [種] [所持金]
+./play.sh game.sav help
+```
+
+ボットの代わりに、人や AI が行商人を1手ずつ動かします（`src/Frontier.Core/Game.fs`）。1回の呼び出しで1つの操作をし、セーブ（種と操作の列）から毎回初めから再生して今の状態に戻します。
+見えるのはプレイヤーが知りうることだけ（今いる町の値段・覚えている値段と噂・地図と道・自分の持ち物）。町の在庫・平衡・これから起きる出来事は見せません。
+
+```bash
 dotnet test
 ```
 
@@ -39,6 +48,7 @@ dotnet test
 |---|---|
 | `src/Frontier.Core` | 経済の中核（F#）。部品キット・区間の自動微分・検査・平衡・鉄道・バッファロー・旅の損得 |
 | `src/Frontier.Report` | 設計表を出す道具 |
+| `src/Frontier.Play` と `play.sh` | 行商人を1手ずつ動かす（人や AI が遊ぶ） |
 | `tests/Frontier.Tests` | 試験（解析が正しいか、保証が実際に成り立つかの見張り） |
 | `data/` | 町・街道・財・出来事などの仕様（JSON） |
 | `reports/` | 出力した設計表（コミットして差分を見る） |
