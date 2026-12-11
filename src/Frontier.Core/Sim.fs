@@ -787,14 +787,14 @@ let private actLive (w: World) (s: State) (p0: Player) : Player * Map<string, Ma
         let waitCostOf rig = townDayCost w rig priceHere
         let grazing = grazingOf w
         let daysUntilGrass = daysUntilGrassOf w
-        // 冬の宿営地（ボットの操作）：草の無い時期に着く道筋は、冬を越す費用（草が戻るまでの待つ費用）が足りるか、
-        // 着いた町で家畜を売れる（冬を越す費用に充てられる）ときだけ選ぶ
+        // 冬の宿営地（ボットの操作）：草の無い時期に着く道筋は、今の所持金で冬を越す費用（草が戻るまでの待つ費用）が足りるか、
+        // 着いた町で家畜を売れる（冬を越す費用に充てられる）ときだけ選ぶ（見込みの利益は噂で外れるので数えない）
         let winterOk (rig: Rig) (money: float) (waitCost: float) (pl: Route.RoutePlan) =
             let arrive = s.Date.AddDays(int (ceil pl.Days))
             if grazing arrive >= 0.5 then true
             else
                 let dest = List.last pl.Stops
-                money + pl.Profit >= float (daysUntilGrass arrive) * waitCost
+                money >= float (daysUntilGrass arrive) * waitCost
                 // 編成を預けて鉄道で行くとき（家畜を連れていない）は売れる物が無いので、費用が足りるときだけ
                 || (not rig.Draft.IsEmpty && rig.Draft |> List.forall (fun (id, _) -> (cellOf cur id dest).IsSome))
         // その編成と所持金での一番良い道筋と、その1日あたりの見込み。railOnly なら鉄道だけで行く（編成を預けたとき）
@@ -977,6 +977,23 @@ let private actLive (w: World) (s: State) (p0: Player) : Player * Map<string, Ma
                                     | None -> go <- false
                         if sold.Count > 0 then
                             actions.Add($"冬を越す費用（{int needDays} 日分）のために編成を売る：" + String.concat "・" sold)
+                    // それでも足りず、ここで家畜を売れなければ、家畜を売れる一番近い町へ移る（所持金が尽きて動けなくなるのを防ぐ）
+                    let rigW = currentRig w s.Date p
+                    let sellableAt t = rigW.Draft |> List.forall (fun (id, _) -> (cellOf (sCur ()) id t).IsSome)
+                    let relocate =
+                        if p.Stored.IsNone && not (sellableAt here) && p.Money < needDays * waitCostOf rigW then
+                            Trip.shortestPathsBy Trip.AnyMode w { travelState w cur with TrailClosed = Trip.closedOn w cur.Date rigW } rigW here
+                            |> Map.toList
+                            |> List.filter (fun (t, _) -> t <> here && sellableAt t)
+                            |> List.sortBy (fun (_, path) -> path.Days)
+                            |> List.tryHead
+                            |> Option.map (fun (t, path) -> Route.plan w lookup p.Money rigW aboard [] [ here; t ] [ path ])
+                        else None
+                    match relocate with
+                    | Some pl ->
+                        actions.Add($"冬を越す費用が足りないので、家畜を売れる{townName w pl.Stops[1]}へ移る")
+                        buyAndGo pl 0 []
+                    | None ->
                     // 冬に待つのは当たり前なので、引退の判断（待つ日が続いたら）には数えない
                     if grazing s.Date >= 0.5 then stats (fun st -> { st with IdleDays = st.IdleDays + 1 })
                     let waitCost = waitCostOf (currentRig w s.Date p)
