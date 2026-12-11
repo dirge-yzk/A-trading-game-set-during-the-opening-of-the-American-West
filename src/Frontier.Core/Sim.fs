@@ -789,12 +789,14 @@ let private actLive (w: World) (s: State) (p0: Player) : Player * Map<string, Ma
         let daysUntilGrass = daysUntilGrassOf w
         // 冬の宿営地（ボットの操作）：草の無い時期に着く道筋は、今の所持金で冬を越す費用（草が戻るまでの待つ費用）が足りるか、
         // 着いた町で家畜を売れる（冬を越す費用に充てられる）ときだけ選ぶ（見込みの利益は噂で外れるので数えない）
-        let winterOk (rig: Rig) (money: float) (waitCost: float) (pl: Route.RoutePlan) =
+        // 待つ費用は着く町の値段（知っている値段）で見る：宿と食事は町で倍ほど違う（オマハ 約 $2/日、砦や山の町 $4/日）
+        let winterOk (rig: Rig) (money: float) (pl: Route.RoutePlan) =
             let arrive = s.Date.AddDays(int (ceil pl.Days))
             if grazing arrive >= 0.5 then true
             else
                 let dest = List.last pl.Stops
-                money >= float (daysUntilGrass arrive) * waitCost
+                let priceThere g = match lookup g dest with Some(c, st) -> Market.priceAt c st | None -> float (goodOf w g).BasePrice
+                money >= float (daysUntilGrass arrive) * townDayCost w (Trip.inSeason w arrive rig) priceThere
                 // 編成を預けて鉄道で行くとき（家畜を連れていない）は売れる物が無いので、費用が足りるときだけ
                 || (not rig.Draft.IsEmpty && rig.Draft |> List.forall (fun (id, _) -> (cellOf cur id dest).IsSome))
         // その編成と所持金での一番良い道筋と、その1日あたりの見込み。railOnly なら鉄道だけで行く（編成を預けたとき）
@@ -826,7 +828,7 @@ let private actLive (w: World) (s: State) (p0: Player) : Player * Map<string, Ma
                 if Rig.isUsable rig then
                     Route.routesBy shortest usable score here 3 2 2
                     |> List.map (fun (stops, paths) -> Route.plan w lookup money rig aboard offers stops paths)
-                    |> List.filter (fun pl -> pl.Feasible && pl.Days > 0.0 && winterOk rig money waitCost pl)
+                    |> List.filter (fun pl -> pl.Feasible && pl.Days > 0.0 && winterOk rig money pl)
                 else []
             plans
             |> List.map (fun pl -> pl, (pl.Profit - baseline) / pl.Days)
@@ -951,9 +953,10 @@ let private actLive (w: World) (s: State) (p0: Player) : Player * Map<string, Ma
                             sellAt { Stops = [ here ]; Paths = []; LegDays = []; Buys = Map.empty; Sells = sells; BuyEst = Map.empty; Days = 0.0; Fixed = 0.0
                                      Freight = 0.0; Revenue = 0.0; Cost = 0.0; Consigns = Map.empty; ConsignFee = 0.0; Profit = 0.0; Feasible = true } 0
                     sellAll keep
-                    // 冬の備え（ボットの操作）：草が戻るまで待つ費用が所持金で足りなければ、家畜から順に編成を少しずつ売って費用に充てる。
-                    // 春に得な旅が見えれば、いつもの買い替えで買い直す
+                    // 冬の備え（ボットの操作）：所持金が待つ費用の 14 日分を切ったら、家畜から順に編成を1つずつ売って充てる
+                    // （前もって冬の全部の分を売ると、春に動けなくなる）。春に得な旅が見えれば、いつもの買い替えで買い直す
                     let needDays = float (max 30 (daysUntilGrass s.Date))
+                    let bufferDays = 14.0
                     if p.Stored.IsNone then
                         let order =
                             p.Outfit.Parts |> Map.toList
@@ -964,7 +967,7 @@ let private actLive (w: World) (s: State) (p0: Player) : Player * Map<string, Ma
                             while go do
                                 let n = Map.tryFind id p.Outfit.Parts |> Option.defaultValue 0
                                 let rigNow = Trip.inSeason w s.Date (Rig.ofOutfit w p.Outfit)
-                                if n = 0 || p.Money >= needDays * townDayCost w rigNow priceHere then go <- false
+                                if n = 0 || p.Money >= bufferDays * townDayCost w rigNow priceHere then go <- false
                                 else
                                     match cellOf (sCur ()) id here with
                                     | Some(c, st) ->
@@ -976,7 +979,7 @@ let private actLive (w: World) (s: State) (p0: Player) : Player * Map<string, Ma
                                         sold.Add($"{(goodOf w id).Name} 1 を {money v}")
                                     | None -> go <- false
                         if sold.Count > 0 then
-                            actions.Add($"冬を越す費用（{int needDays} 日分）のために編成を売る：" + String.concat "・" sold)
+                            actions.Add($"待つ費用が足りないので編成を売る：" + String.concat "・" sold)
                     // それでも足りず、ここで家畜を売れなければ、家畜を売れる一番近い町へ移る（所持金が尽きて動けなくなるのを防ぐ）
                     let rigW = currentRig w s.Date p
                     let sellableAt t = rigW.Draft |> List.forall (fun (id, _) -> (cellOf (sCur ()) id t).IsSome)
