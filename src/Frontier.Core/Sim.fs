@@ -957,6 +957,31 @@ let private actLive (w: World) (s: State) (p0: Player) : Player * Map<string, Ma
                     // （前もって冬の全部の分を売ると、春に動けなくなる）。春に得な旅が見えれば、いつもの買い替えで買い直す
                     let needDays = float (max 30 (daysUntilGrass s.Date))
                     let bufferDays = 14.0
+                    // まず、動ける一番安い編成に替えて差額を手にする（全部売ると春に買い直せず動けなくなる）
+                    if p.Stored.IsNone && p.Money < bufferDays * waitCostOf (currentRig w s.Date p) then
+                        let smaller =
+                            [ for next in w.Player.Outfits do
+                                  if next.Id <> p.Outfit.Id && Rig.isUsable (Rig.ofOutfit w next) then
+                                      match dealsFor next with
+                                      | Some deals ->
+                                          let net = deals |> List.sumBy (fun (_, _, v, _) -> v)
+                                          if net < 0.0 then yield next, deals, net
+                                      | None -> () ]
+                            |> List.sortBy (fun (_, _, net) -> net)
+                            |> List.tryHead
+                        match smaller with
+                        | Some(next, deals, net) ->
+                            for id, q, _, st in deals do
+                                setStock id here (st - q)
+                            let detail =
+                                deals
+                                |> List.map (fun (id, q, v, _) ->
+                                    let g = goodOf w id
+                                    if q > 0.0 then $"{g.Name} {int q} を買う {money v}" else $"{g.Name} {int -q} を売る {money -v}")
+                                |> String.concat "・"
+                            p <- { p with Money = p.Money - net; Outfit = next }
+                            actions.Add($"待つ費用が足りないので、{next.Name}に替えて差額を手にする（{detail}・正味 {money net}）")
+                        | None -> ()
                     if p.Stored.IsNone then
                         let order =
                             p.Outfit.Parts |> Map.toList
