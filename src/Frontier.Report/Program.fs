@@ -494,6 +494,10 @@ let main argv =
         let sw = Diagnostics.Stopwatch.StartNew()
         let jobs = [ for s in seeds do for name, k, f in [ featureConfigs[0]; featureConfigs[1] ] do yield s, name, k, f ]
         let runs = jobs |> List.toArray |> Array.Parallel.map (fun (s, name, k, f) -> s, name, Sim.run w k f s start "omaha" 300.0 days) |> List.ofArray
+        // 調べるとき：DUMP_DIR を置くと、種と回し方ごとの1日ごとの記録を seed<種>-<番号>.csv で書き出す
+        match Environment.GetEnvironmentVariable "DUMP_DIR" with
+        | null | "" -> ()
+        | dir -> runs |> List.iteri (fun i (s, _, r) -> File.WriteAllText(Path.Combine(dir, $"seed{s}-{i % 2}.csv"), playCsv w r))
         // 季節も出来事も無い世界（全ての月の倍率 1・出来事なし）
         let flatW =
             { w with
