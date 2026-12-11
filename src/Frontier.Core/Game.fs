@@ -762,3 +762,71 @@ let help () =
   retire                 引退する（資産で結末が決まる）
   help                   この一覧
 財と町は Id（例 flour、denver）か名前で書く。"""
+
+// ───────── 途中の状態の保存（再生を速くするため） ─────────
+
+/// 保存する状態（解析の結果は世界の形から作り直す。出来事は種から引き直す）
+type Snapshot =
+    { Date: DateOnly
+      Day: int
+      Config: Config.Config
+      Stocks: Map<string, Map<string, float>>
+      Buffalo: Map<string, float>
+      Built: Map<string, float>
+      Player: Player
+      Knowledge: Knowledge
+      History: Map<string, Map<string, float>> list
+      RailHistory: (Config.Config * Map<string, float>) list
+      Features: Features
+      Seed: int
+      LotValue: Map<string, float>
+      LotBoom: Map<string, float> }
+
+open System.Text.Json
+open System.Text.Json.Serialization
+
+let private snapshotOptions : JsonSerializerOptions =
+    let o = JsonFSharpOptions.Default().ToJsonSerializerOptions()
+    o.NumberHandling <- JsonNumberHandling.AllowNamedFloatingPointLiterals
+    o
+
+let toSnapshot (g: Session) : Snapshot =
+    let s = g.State
+    { Date = s.Date; Day = s.Day; Config = s.Config; Stocks = s.Stocks; Buffalo = s.Buffalo; Built = s.Built; Player = s.Player
+      Knowledge = s.Knowledge; History = s.History; RailHistory = s.RailHistory; Features = s.Features; Seed = s.Seed
+      LotValue = s.LotValue; LotBoom = s.LotBoom }
+
+let ofSnapshot (w: World) (x: Snapshot) : Session =
+    let cache = Collections.Generic.Dictionary<Config.Config, Analysis.ConfigResult>(HashIdentity.Structural)
+    let state =
+        { Date = x.Date; Day = x.Day; Config = x.Config; Result = resultOf w cache x.Config; Stocks = x.Stocks; Buffalo = x.Buffalo; Built = x.Built
+          Player = x.Player; Knowledge = x.Knowledge; History = x.History; RailHistory = x.RailHistory; Features = x.Features
+          Shocks = drawShocks w x.Seed; Seed = x.Seed; LotValue = x.LotValue; LotBoom = x.LotBoom }
+    { World = w; Cache = cache; State = state }
+
+/// key：どの記録（操作の列）・どのデータとプログラムの状態か。違えば使わない
+let writeSnapshot (path: string) (key: string) (g: Session) =
+    let tmp = path + ".tmp"
+    use f = IO.File.Create tmp
+    use z = new IO.Compression.GZipStream(f, IO.Compression.CompressionLevel.Fastest)
+    let bytes = Text.Encoding.UTF8.GetBytes(key + "\n")
+    z.Write(bytes, 0, bytes.Length)
+    JsonSerializer.Serialize<Snapshot>(z :> IO.Stream, toSnapshot g, snapshotOptions)
+    z.Dispose()
+    f.Dispose()
+    IO.File.Move(tmp, path, true)
+
+let tryReadSnapshot (path: string) (w: World) : (string * Session) option =
+    if not (IO.File.Exists path) then None
+    else
+        try
+            use f = IO.File.OpenRead path
+            use z = new IO.Compression.GZipStream(f, IO.Compression.CompressionMode.Decompress)
+            use ms = new IO.MemoryStream()
+            z.CopyTo ms
+            let all = ms.ToArray()
+            let nl = Array.IndexOf(all, byte '\n')
+            let key = Text.Encoding.UTF8.GetString(all, 0, nl)
+            let x = JsonSerializer.Deserialize<Snapshot>(ReadOnlySpan<byte>(all, nl + 1, all.Length - nl - 1), snapshotOptions)
+            Some(key, ofSnapshot w x)
+        with _ -> None

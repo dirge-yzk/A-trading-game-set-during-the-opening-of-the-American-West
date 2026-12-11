@@ -3,8 +3,9 @@
 ///   ./play.sh <セーブ> new [種] [所持金]   新しいゲーム
 ///   ./play.sh <セーブ> <操作…>             操作する（help で一覧）
 ///
-/// セーブは「種と所持金」と「状態を変えた操作の列」だけを持つテキスト。呼び出しのたびに初めから操作を再生して今の状態に戻す
-/// （乱数は種で決まるので、何度再生しても同じになる）。
+/// セーブは「種と所持金」と「状態を変えた操作の列」だけを持つテキスト（これが正本）。乱数は種で決まるので、再生すれば同じ状態に戻る。
+/// 速くするため、横に途中の状態（<セーブ>.snap、gzip の JSON）を置き、次の呼び出しではそこから続きだけを再生する。
+/// .snap は記録・データ・プログラムのどれかが変わると使われず（初めから再生して作り直す）、消しても困らない。
 open System
 open System.IO
 open Frontier.Core
@@ -29,6 +30,17 @@ let intro (money: float) =
 - お金の使い道：鉄道の町の土地（区画）を買って値上がりを待つ（終点が来ると上がり、去ると下がる）。
   軍の砦へ物を納める契約を、保証金を預けて請け負う（期限に遅れると保証金を失う）。土地と保証金も資産に数える。
 """
+
+let snapPath (savePath: string) = savePath + ".snap"
+
+/// 途中の状態の鍵：記録の行数と、「プログラム・データ・記録の初めの n 行」のハッシュ
+let snapKey (dataDir: string) (lines: string list) =
+    let code = typeof<Game.Session>.Assembly.ManifestModule.ModuleVersionId.ToString()
+    let data =
+        Directory.GetFiles(dataDir, "*.json") |> Array.sort |> Array.map (fun f -> Path.GetFileName f + "\n" + File.ReadAllText f) |> String.concat "\n"
+    let text = code + "\n" + data + "\n" + String.concat "\n" lines
+    let h = Security.Cryptography.SHA256.HashData(Text.Encoding.UTF8.GetBytes text)
+    $"{lines.Length}:{Convert.ToHexString h}"
 
 [<EntryPoint>]
 let main argv =
@@ -106,7 +118,9 @@ let main argv =
             let seed = match rest with s :: _ -> int s | [] -> 1
             let money = match rest with _ :: m :: _ -> float m | _ -> 300.0
             let g, heard = Game.newGame w seed money
-            File.WriteAllLines(savePath, [ $"{seed} {money.ToString(inv)}" ])
+            let header = $"{seed} {money.ToString(inv)}"
+            File.WriteAllLines(savePath, [ header ])
+            Game.writeSnapshot (snapPath savePath) (snapKey dataDir [ header ]) g
             printfn "%s" (intro money)
             if not heard.IsEmpty then printfn "噂を聞く：%s" (String.concat "／" heard)
             printfn "%s" (Game.status g).Text
@@ -119,11 +133,21 @@ let main argv =
             else
                 let lines = File.ReadAllLines savePath |> List.ofArray
                 let header = (List.head lines).Split ' '
-                let g, _ = Game.newGame w (int header[0]) (Double.Parse(header[1], inv))
-                for l in List.tail lines do
+                // 途中の状態（<セーブ>.snap）が、記録の初めの n 行と、同じデータとプログラムで作った物なら、そこから続きだけを再生する
+                let g, start =
+                    match Game.tryReadSnapshot (snapPath savePath) w with
+                    | Some(key, g) ->
+                        match key.Split ':' with
+                        | [| n; _ |] when (match Int32.TryParse n with | true, n -> n >= 1 && n <= lines.Length && key = snapKey dataDir (List.truncate n lines) | _ -> false) ->
+                            g, int n
+                        | _ -> fst (Game.newGame w (int header[0]) (Double.Parse(header[1], inv))), 1
+                    | None -> fst (Game.newGame w (int header[0]) (Double.Parse(header[1], inv))), 1
+                for l in List.skip start lines do
                     if l.Trim() <> "" then run g (l.Split(' ', StringSplitOptions.RemoveEmptyEntries) |> List.ofArray) |> ignore
                 let o = run g words
                 printfn "%s" o.Text
+                let lines = if o.Changed then lines @ [ String.concat " " words ] else lines
                 if o.Changed then File.AppendAllLines(savePath, [ String.concat " " words ])
+                if o.Changed || start < lines.Length then Game.writeSnapshot (snapPath savePath) (snapKey dataDir lines) g
                 if Game.isOver g then printfn "（ゲームは終わった）"
                 0

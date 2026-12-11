@@ -352,14 +352,17 @@ let observe (w: World) (s: State) (p: Player) : Player * string list =
 
 /// 形が変わったら系を組み直す。新しくできた町の在庫は、新しい形の平衡から始める
 /// （目標在庫から始めると、開いた日だけ値段が飛んで、すぐ崩れる）。
+/// その世界の形の解析（cache に覚える）
+let resultOf (w: World) (cache: Collections.Generic.Dictionary<Config, Analysis.ConfigResult>) (c: Config) : Analysis.ConfigResult =
+    match cache.TryGetValue c with
+    | true, r -> r
+    | _ ->
+        let r = Analysis.run w c
+        cache[c] <- r
+        r
+
 let private withConfig (w: World) (cache: Collections.Generic.Dictionary<Config, Analysis.ConfigResult>) (c: Config) (s: State) : State =
-    let r =
-        match cache.TryGetValue c with
-        | true, r -> r
-        | _ ->
-            let r = Analysis.run w c
-            cache[c] <- r
-            r
+    let r = resultOf w cache c
     let stocks =
         r.Goods
         |> Map.map (fun g gr ->
