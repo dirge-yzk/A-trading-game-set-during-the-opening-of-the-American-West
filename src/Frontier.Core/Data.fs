@@ -167,6 +167,7 @@ let validate (w: World) : string list =
       for KeyValue(g, q) in w.Player.Ration do
           if not (goods.Contains g) then yield $"旅の食料の財 {g} が無い"
           if q < 0.0<qty/day> then yield $"旅の食料 {g} の量が負"
+      if w.Player.RoadsideMarkup < 1.0 then yield "道中で買う値段の倍率は 1 以上"
       if w.Player.TownStay.BoardMultiplier < 1.0 || w.Player.TownStay.LodgingPerDay < 0.0<usd/day> then yield "町に泊まる費用が不正"
       for g in w.Goods do
           match g.Draft, g.Vehicle with

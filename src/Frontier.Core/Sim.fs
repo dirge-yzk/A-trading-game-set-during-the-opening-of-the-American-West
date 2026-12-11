@@ -67,7 +67,9 @@ type Consignment =
 type Stored =
     { Town: string
       /// 1日の預け賃（餌と飼料と世話賃。預けた日のその町の値段で決める）
-      CostPerDay: float }
+      CostPerDay: float
+      /// 草が無い日に足される預け賃（干し草の分。草の無さ 0〜1 を掛ける。預けた日のその町の値段で決める）
+      WinterExtraPerDay: float }
 
 /// 結末の記録のための数え上げ
 type Stats =
@@ -397,11 +399,12 @@ let start (w: World) (cache: Collections.Generic.Dictionary<Config, Analysis.Con
         Buffalo = w.Buffalo |> List.map (fun b -> b.Id, Buffalo.equilibriumShare w s.Result.State b * b.Capacity) |> Map.ofList }
 
 /// 町に泊まる1日の費用：食事（旅の食料をその町の値段で × 倍率）＋宿代＋身の回りの費用＋家畜の餌（放牧の分と飼料）。
+/// 家畜の飼料は旅と同じ量（季節で変えた編成なら、草の無い分の飼料も入る：町の周りの草も冬は雪の下）。
 let townDayCost (w: World) (rig: Rig) (priceHere: string -> float) =
     let ts = w.Player.TownStay
     let board = w.Player.Ration |> Map.toList |> List.sumBy (fun (g, q) -> float q * priceHere g)
     board * ts.BoardMultiplier + float ts.LodgingPerDay + float w.Player.PersonalPerDay + float rig.UpkeepPerDay
-    + (rig.GrainPerDay |> Map.toList |> List.sumBy (fun (g, q) -> q * priceHere g))
+    + (Trip.grainPerDay rig |> Map.toList |> List.sumBy (fun (g, q) -> q * priceHere g))
 
 /// 今いる町の運送の依頼：その日の見えない商人の陸路の流れのうち、この町から出る物（data/services.json の注）。
 let offersAt (w: World) (s: State) (town: string) : Route.Offer list =
@@ -479,11 +482,20 @@ let telegraphOffices (w: World) (st: Config.State) : Set<string> =
     Set.ofList (listed @ rail)
 
 /// 編成を預けたときの1日の預け賃：放牧の餌＋飼料（その町の値段）＋1頭・1台あたりの世話賃。
+/// 草の無い日には、草の無さ × liveryWinterExtra が足される（storedCostOn）。
 let liveryCost (w: World) (date: DateOnly) (o: Outfit) (priceHere: string -> float) =
     let rig = Trip.inSeason w date (Rig.ofOutfit w o)
     float rig.UpkeepPerDay
     + (rig.GrainPerDay |> Map.toList |> List.sumBy (fun (g, q) -> q * priceHere g))
     + float (o.Parts |> Map.toList |> List.sumBy snd) * float w.Services.RailTravel.LiveryPerHeadPerDay
+
+/// 預けた編成の、草が全く無い日に足される飼料の代金
+let liveryWinterExtra (w: World) (o: Outfit) (priceHere: string -> float) =
+    (Rig.ofOutfit w o).NoGrassPerDay |> Map.toList |> List.sumBy (fun (g, q) -> q * priceHere g)
+
+/// 預けるときの記録（その町の値段で預け賃を決める）
+let storeAt (w: World) (date: DateOnly) (town: string) (o: Outfit) (priceHere: string -> float) : Stored =
+    { Town = town; CostPerDay = liveryCost w date o priceHere; WinterExtraPerDay = liveryWinterExtra w o priceHere }
 
 /// 編成を預けて人と積荷だけ鉄道で動くときの「編成」：貨車1両まで積め、人の運賃を払い、預け賃が毎日かかる。
 let railRig (w: World) (costPerDay: float) : Rig =
@@ -498,10 +510,14 @@ let grazingOf (w: World) (d: DateOnly) = Market.monthly w.Variation.Seasons.Trav
 let daysUntilGrassOf (w: World) (d: DateOnly) =
     Seq.initInfinite id |> Seq.take 200 |> Seq.tryFind (fun k -> grazingOf w (d.AddDays k) >= 0.5) |> Option.defaultValue 200
 
+/// 預けた編成のその日の預け賃
+let storedCostOn (w: World) (date: DateOnly) (st: Stored) =
+    st.CostPerDay + (1.0 - grazingOf w date) * st.WinterExtraPerDay
+
 /// 今の編成（その日の季節で変えた物）
 let currentRig (w: World) (date: DateOnly) (p: Player) =
     match p.Stored with
-    | Some st -> railRig w st.CostPerDay
+    | Some st -> railRig w (storedCostOn w date st)
     | None -> Trip.inSeason w date (Rig.ofOutfit w p.Outfit)
 
 /// 資産：所持金＋積荷を今の町で売った額（市場が無ければ基準価格）＋編成を預け先か今の町で売った額。
@@ -535,7 +551,7 @@ let putCargo (p: Player) (g: string) (q: float) (v: float) : Player =
     let old = Map.tryFind g p.Cargo |> Option.defaultValue { Qty = 0.0; Cost = 0.0 }
     { p with Cargo = p.Cargo.Add(g, { Qty = old.Qty + q; Cost = old.Cost + v }) }
 
-/// 旅の1日：積んでいる食料と飼料を食べる。足りなければ道中で買う（基準の値段）
+/// 旅の1日：積んでいる食料と飼料を食べる。足りなければ道中で買う（基準の値段 × 道中の割増し：data/player.json の roadsideMarkup）
 let eatDay (w: World) (date: DateOnly) (p: Player) : Player * string list =
     let rig = currentRig w date p
     let mutable p = p
@@ -544,7 +560,7 @@ let eatDay (w: World) (date: DateOnly) (p: Player) : Player * string list =
         let p2, got, _ = takeCargo p g perDay
         p <- p2
         if perDay - got > 1e-9 then
-            let v = (perDay - got) * float (goodOf w g).BasePrice
+            let v = (perDay - got) * float (goodOf w g).BasePrice * w.Player.RoadsideMarkup
             p <- { p with Money = p.Money - v }
             msgs.Add($"{(goodOf w g).Name}が足りず、道中で {fmt (perDay - got)} を買う {money v}")
     p, List.ofSeq msgs
@@ -565,6 +581,19 @@ let deliverHere (w: World) (day: int) (p: Player) : Player * string list =
             p <- { p with Money = p.Money - penalty; Stats = { p.Stats with ConsignLate = p.Stats.ConsignLate + 1; ConsignFees = p.Stats.ConsignFees - penalty } }
             msgs.Add($"運送の荷が期限に遅れた：{name} {fmt c.Qty}・前金を返して弁償 {money penalty}")
     { p with Consign = rest }, List.ofSeq msgs
+
+/// 期限を過ぎた運送の荷：期限の次の日に、荷主の代理人が荷を引き取る（残りの報酬は出ず、前金を返し、弁償する。荷は積荷から消える）
+let expireConsign (w: World) (day: int) (p: Player) : Player * string list =
+    let late, rest = p.Consign |> List.partition (fun c -> day > c.DueDay)
+    if late.IsEmpty then p, []
+    else
+        let mutable p = { p with Consign = rest }
+        let msgs =
+            [ for c in late do
+                  let penalty = c.Advance + c.Qty * float (goodOf w c.Good).BasePrice * w.Services.Freight.LatePenaltyShare
+                  p <- { p with Money = p.Money - penalty; Stats = { p.Stats with ConsignLate = p.Stats.ConsignLate + 1; ConsignFees = p.Stats.ConsignFees - penalty } }
+                  yield $"運送の期限が過ぎた：{(goodOf w c.Good).Name} {fmt c.Qty}（{townName w c.To}行き）は荷主が引き取った・前金を返して弁償 {money penalty}" ]
+        p, msgs
 
 /// lag 日前のその町の値段を、正確な値段として覚える（新聞と電信）
 let learnPast (s: State) (p: Player) (town: string) (lag: int) : Player =
@@ -938,7 +967,8 @@ let private actLive (w: World) (s: State) (p0: Player) : Player * Map<string, Ma
                 | None -> false
         let withRig = if upgraded then bestPlan (Trip.inSeason w s.Date (Rig.ofOutfit w p.Outfit)) false p.Money else current
         // 編成を預けて鉄道だけで行く：預け賃は今預けている物か、ここで預けるときの値段
-        let storeCost = match p.Stored with Some st -> st.CostPerDay | None -> liveryCost w s.Date p.Outfit priceHere
+        let storeRec = match p.Stored with Some st -> st | None -> storeAt w s.Date here p.Outfit priceHere
+        let storeCost = storedCostOn w s.Date storeRec
         let byRail = if feat.Storage then bestPlan (railRig w storeCost) true p.Money else None
         let useRail =
             match withRig, byRail with
@@ -947,7 +977,7 @@ let private actLive (w: World) (s: State) (p0: Player) : Player * Map<string, Ma
             | _ -> false
         // 選んだ方に合わせて、預ける・受け取る
         if useRail && p.Stored.IsNone then
-            p <- { p with Stored = Some { Town = here; CostPerDay = storeCost } }
+            p <- { p with Stored = Some storeRec }
             actions.Add($"{p.Outfit.Name}を{townName w here}に預ける（1日 {money storeCost}）")
         elif not useRail && rigHere && p.Stored.IsSome then
             p <- { p with Stored = None }
@@ -1112,6 +1142,9 @@ let stepWith (actor: Actor) (w: World) (cache: Collections.Generic.Dictionary<Co
     let before = s.Player.Stats
     let p, stocks, acts = actor w s s.Player
     actions.AddRange acts
+    // 期限を過ぎた運送の荷は、着くのを待たずにその日のうちに片づける
+    let p, expired = if p.Retired.IsSome then p, [] else expireConsign w s.Day p
+    actions.AddRange expired
     s <- { s with Player = p; Stocks = stocks }
     // 3. 町の在庫を1日進める（流れの記録は進める前の在庫で取る）
     let flows = flowsToday w s

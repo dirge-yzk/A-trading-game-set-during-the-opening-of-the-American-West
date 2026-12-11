@@ -69,14 +69,11 @@ let main argv =
             | [ "newspaper" ] -> Game.newspaper g
             | "telegraph" :: towns -> Game.telegraph g towns
             | [ "offers" ] -> Game.offers g
-            | [ "accept"; n ] ->
-                match Int32.TryParse n with
-                | true, n -> Game.accept g n None
-                | _ -> fail "番号は整数で"
-            | [ "accept"; n; q ] ->
-                match Int32.TryParse n, num q with
-                | (true, n), (true, q) -> Game.accept g n (Some q)
-                | _ -> fail "番号と量は数で"
+            | [ "accept"; key ] -> Game.accept g key None
+            | [ "accept"; key; q ] ->
+                match num q with
+                | true, q -> Game.accept g key (Some q)
+                | _ -> fail "量は数で"
             | [ "outfits" ] -> Game.outfits g
             | [ "outfit"; id ] -> Game.changeOutfit g id
             | [ "store" ] -> Game.store g

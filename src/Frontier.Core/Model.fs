@@ -199,7 +199,7 @@ type Rig =
       UpkeepPerDay: float<usd / day>
       /// 家畜が1日に食べる飼料（財 → 量）
       GrainPerDay: Map<string, float>
-      /// 草が無い日に余分に要る飼料（財 → 量）。旅の間だけ要る（町で待つ間は冬の放牧地に出す）
+      /// 草が無い日に余分に要る飼料（財 → 量）。旅の間も町で待つ間も要る（草が雪の下）
       NoGrassPerDay: Map<string, float>
       /// 草の無さ（0〜1）。季節で変えた編成（Trip.inSeason）で決まる。旅の飼料 = GrainPerDay + これ × NoGrassPerDay
       NoGrassShare: float
@@ -251,6 +251,8 @@ type Player =
       PersonalPerDay: float<usd / day>
       /// 人が1日に飲む水
       WaterLbPerDay: float<lb / day>
+      /// 旅の途中で食料や飼料が尽きたとき、道中（駅や牧場）で買う値段の、基準の値段に対する倍率
+      RoadsideMarkup: float
       /// 編成の例（小さい順。行商人の買い替えの候補）
       Outfits: Outfit list
       News: NewsSpec }

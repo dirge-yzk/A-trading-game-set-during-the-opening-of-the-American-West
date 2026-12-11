@@ -107,7 +107,11 @@ let status (g: Session) : Outcome =
     let line (x: string) = sb.AppendLine x |> ignore
     line $"■ {ds (s.Date)}　ゲームの終わり：{ds (endDate.AddDays(-1))}"
     let grass = grazingOf w s.Date
-    line $"季節：{s.Date.Month} 月・{grassWord grass}"
+    let back = daysUntilGrassOf w s.Date
+    let grassNote =
+        if grass >= 0.5 then ""
+        else $"・草が戻る（家畜の飼料が普段どおりになる）までおよそ {back} 日（{ds (s.Date.AddDays back)} ごろ）。それまでは旅でも町でも、草の無い分の飼料が要る"
+    line $"季節：{s.Date.Month} 月・{grassWord grass}{grassNote}"
     match p.Retired with
     | Some(e, worth) -> line $"引退した：資産 {money worth}・結末「{e.Name}」{e.Text}"
     | None -> ()
@@ -117,16 +121,16 @@ let status (g: Session) : Outcome =
     line $"所持金：{money p.Money}　資産（所持金＋積荷と編成をここで売った額）：{money (netWorth w s p)}"
     let rig = rigNow g
     match p.Stored with
-    | Some st -> line $"編成：{p.Outfit.Name} を {townName w st.Town} に預けている（1日 {money st.CostPerDay}）。今は人と積荷だけで鉄道に乗る（貨車1両 {lb (float rig.CapacityLb)} まで）"
+    | Some st -> line $"編成：{p.Outfit.Name} を {townName w st.Town} に預けている（今日の預け賃 {money (storedCostOn w s.Date st)}・冬は干し草の分が増える）。今は人と積荷だけで鉄道に乗る（貨車1両 {lb (float rig.CapacityLb)} まで）"
     | None ->
         let parts = p.Outfit.Parts |> Map.toList |> List.map (fun (id, n) -> (goodOf w id).Name + " " + string n) |> String.concat "・"
         line $"編成：{p.Outfit.Name}（{parts}）"
         line $"  積める重さ {lb (float rig.CapacityLb)}・陸路の速さ（今の季節）{num (float rig.MilesPerDay)} マイル/日"
     let perDay = Trip.provisionsPerDay w rig
     line ("  旅の1日に食べる物：" + (perDay |> List.map (fun (id, q) -> $"{(goodOf w id).Name}（{id}）{num q}") |> String.concat "・")
-          + "　（積荷から食べる。足りなければ道中で基準の値段で買う）")
+          + $"　（積荷から食べる。足りなければ道中で基準の値段の {num w.Player.RoadsideMarkup} 倍で買う）")
     let priceHere = priceHereOrBase g
-    if p.Trip.IsNone then line $"  この町に泊まる1日の費用（宿・食事・家畜の餌）：{money (townDayCost w rig priceHere)}"
+    if p.Trip.IsNone then line $"  この町に泊まる1日の費用（宿・食事・家畜の飼料）：{money (townDayCost w rig priceHere)}"
     line $"積荷：{lb (cargoLb g)} / {lb (float rig.CapacityLb)}"
     for KeyValue(id, c) in p.Cargo do
         let gd = goodOf w id
@@ -227,6 +231,7 @@ let routes (g: Session) (mode: string) : Outcome =
     if not closed.IsEmpty then
         line ("今の季節にこの編成で通れない陸路：" + (w.Routes |> List.filter (fun r -> closed.Contains r.Id) |> List.map (fun r -> $"{townName w r.A}〜{townName w r.B}") |> String.concat "・"))
     line "go <町> [any|trail|rail] で出発する。旅費は出発のときに払う。食料は積荷から食べる。"
+    line "鉄道の運賃は「編成の重さ＋今の積荷の重さ」で決まる。この後に買い足すと、運賃はその分上がる。"
     info sb
 
 let quote (g: Session) (goodKey: string) (qty: float) : Outcome =
@@ -269,10 +274,10 @@ let offers (g: Session) : Outcome =
     let os = offersAt w s p.Town
     if os.IsEmpty then sb.AppendLine "この町には運送の依頼が無い" |> ignore
     else
-        sb.AppendLine "■ 運送の依頼（荷主の荷を運ぶ。前金は引き受けたとき、残りは届けたとき。遅れたら前金を返し弁償）" |> ignore
-        os |> List.iteri (fun i o ->
-            sb.AppendLine $"{i + 1}. {(goodOf w o.Good).Name} 最大 {num o.Qty}（{lb (o.Qty * o.LbPerUnit)}）を {townName w o.To}（{o.To}）へ・{o.DeadlineDays} 日以内・報酬 1単位 {money o.FeePerUnit}（前金 {num (o.Advance * 100.0)}%%）" |> ignore)
-        sb.AppendLine "accept <番号> [量] で引き受ける。" |> ignore
+        sb.AppendLine "■ 運送の依頼（荷主の荷を運ぶ。前金は引き受けたとき、残りは届けたとき。期限を過ぎるとその日に荷主が荷を引き取り、前金を返して弁償）" |> ignore
+        for o in os |> List.sortBy (fun o -> o.To, o.Good) do
+            sb.AppendLine $"{o.To}/{o.Good}：{(goodOf w o.Good).Name} 最大 {num o.Qty}（{lb (o.Qty * o.LbPerUnit)}）を {townName w o.To} へ・{o.DeadlineDays} 日以内・報酬 1単位 {money o.FeePerUnit}（前金 {num (o.Advance * 100.0)}%%）" |> ignore
+        sb.AppendLine "accept <行き先/財> [量] で引き受ける（例 accept denver/flour 20）。" |> ignore
     info sb
 
 // ───────── する（町の中・日を使わない） ─────────
@@ -421,17 +426,27 @@ let changeOutfit (g: Session) (id: string) : Outcome =
                     sb.AppendLine $"{next.Name}に替えた（{detail}・正味 {money net}）。所持金 {money (p.Money - net)}" |> ignore
                     ok sb
 
-let accept (g: Session) (n: int) (qty: float option) : Outcome =
+/// key：「行き先/財」（offers の一覧の左の名前。町と財は Id か名前）
+let accept (g: Session) (key: string) (qty: float option) : Outcome =
     match inTown g with
     | Some m -> fail m
     | None ->
         let w, s, p = g.World, g.State, g.State.Player
         let os = offersAt w s p.Town
-        match List.tryItem (n - 1) os with
-        | None -> fail "その番号の依頼は無い（offers で一覧）"
+        let found =
+            match key.Split('/') with
+            | [| t; gk |] ->
+                match findTown g t, findGood g gk with
+                | Some town, Some gd -> os |> List.tryFind (fun o -> o.To = town && o.Good = gd.Id)
+                | _ -> None
+            | _ -> None
+        match found with
+        | None -> fail $"依頼 {key} は今この町に無い（offers で一覧。「行き先/財」で書く。例 denver/flour）"
         | Some o ->
             let q = match qty with Some q -> min q o.Qty | None -> o.Qty
+            let room = float (rigNow g).CapacityLb - cargoLb g
             if q <= 0.0 then fail "量は正の数で"
+            elif q * o.LbPerUnit > room + 1e-6 then fail $"積めない：{lb (q * o.LbPerUnit)} > 空き {lb room}（量を減らす：最大 {num (max 0.0 room / o.LbPerUnit)}）"
             else
                 let fee = q * o.FeePerUnit
                 let a = fee * o.Advance
@@ -454,10 +469,10 @@ let store (g: Session) : Outcome =
         let w, s, p = g.World, g.State, g.State.Player
         if p.Stored.IsSome then fail "もう預けている"
         else
-            let cost = liveryCost w s.Date p.Outfit (priceHereOrBase g)
-            g.State <- { s with Player = { p with Stored = Some { Town = p.Town; CostPerDay = cost } } }
+            let st = storeAt w s.Date p.Town p.Outfit (priceHereOrBase g)
+            g.State <- { s with Player = { p with Stored = Some st } }
             let sb = StringBuilder()
-            sb.AppendLine $"{p.Outfit.Name}を{townName w p.Town}に預けた（1日 {money cost}）。これからは人と積荷だけで鉄道に乗る（貨車1両 {lb (float w.Services.RailTravel.CarloadLb)} まで・人の運賃 {money (float w.Services.RailTravel.PassengerFarePerMile)}/マイル）。編成はこの町でしか受け取れない。" |> ignore
+            sb.AppendLine $"{p.Outfit.Name}を{townName w p.Town}に預けた（1日 {money st.CostPerDay}・草の無い日は最大 {money st.WinterExtraPerDay} 増える）。これからは人と積荷だけで鉄道に乗る（貨車1両 {lb (float w.Services.RailTravel.CarloadLb)} まで・人の運賃 {money (float w.Services.RailTravel.PassengerFarePerMile)}/マイル）。編成はこの町でしか受け取れない。" |> ignore
             ok sb
 
 let retrieve (g: Session) : Outcome =
@@ -535,7 +550,7 @@ let go (g: Session) (townKey: string) (mode: string) : Outcome =
                             if have + 1e-9 < need then Some $"{(goodOf w id).Name} {num (need - have)}" else None)
                     let via = path.Legs |> List.map (fun l -> if l.Mode = "rail" then "鉄道" else "陸路") |> List.distinct |> String.concat "・"
                     line $"{ds (s.Date)} {townName w p.Town} を出発 → {townName w dest}（{via}・{days} 日・旅費 {money cost}）"
-                    if not short.IsEmpty then line ("  食料が足りない分は道中で基準の値段で買うことになる：" + String.concat "・" short)
+                    if not short.IsEmpty then line ($"  食料が足りない分は道中で基準の値段の {num w.Player.RoadsideMarkup} 倍で買うことになる：" + String.concat "・" short)
                     let p =
                         { p with
                             Money = p.Money - cost
@@ -552,9 +567,9 @@ let go (g: Session) (townKey: string) (mode: string) : Outcome =
                         let bought, other = acts |> List.partition (fun a -> a.Contains "道中で")
                         if not bought.IsEmpty then
                             shortDays <- shortDays + 1
-                            shortCost <- shortCost + (if other |> List.exists (fun a -> a.Contains "届ける" || a.Contains "遅れた") then 0.0 else m0 - g.State.Player.Money)
+                            shortCost <- shortCost + (if other |> List.exists (fun a -> a.Contains "届ける" || a.Contains "遅れた" || a.Contains "期限が過ぎた") then 0.0 else m0 - g.State.Player.Money)
                         for a in other do line $"{ds d} {a}"
-                    if shortDays > 0 then line $"（食料か飼料が足りず、{shortDays} 日は道中で基準の値段で買った：合わせて 約 {money shortCost}）"
+                    if shortDays > 0 then line $"（食料か飼料が足りず、{shortDays} 日は道中で割高に買った：合わせて 約 {money shortCost}）"
                     finish g sb
                     if not (isOver g) then line $"所持金 {money g.State.Player.Money}（status で町の様子、known で覚えている値段）"
                     ok sb
@@ -590,7 +605,7 @@ let help () =
   wait <日数>            町に泊まって待つ（1日ごとに宿・食事・家畜の餌がかかる）
   newspaper              新聞を買う（新聞のある町で）：多くの町の値段が少し古い物として入る
   telegraph <町> ...     電信で問い合わせる（電信局のある町どうしで）：前日の値段
-  offers / accept <番号> [量]  運送の依頼を見る・引き受ける
+  offers / accept <行き先/財> [量]  運送の依頼を見る・引き受ける（例 accept denver/flour 20）
   outfits / outfit <id>  編成の一覧・替える
   store / retrieve       編成を町に預けて人と積荷だけ鉄道で動く・受け取る
   retire                 引退する（資産で結末が決まる）

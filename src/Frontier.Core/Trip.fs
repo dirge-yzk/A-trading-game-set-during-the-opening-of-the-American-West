@@ -157,13 +157,15 @@ type Costs =
       FoodCost: float
       RailMiles: float }
 
+/// 家畜の1日の飼料（財 → 量）：いつもの分と、草の無い分（季節で変えた編成の草の無さを掛ける）。
+let grainPerDay (wagon: Rig) =
+    let add (m: Map<string, float>) g q = m.Add(g, (Map.tryFind g m |> Option.defaultValue 0.0) + q)
+    if wagon.NoGrassShare <= 0.0 then wagon.GrainPerDay
+    else wagon.NoGrassPerDay |> Map.fold (fun m g q -> add m g (wagon.NoGrassShare * q)) wagon.GrainPerDay
+
 /// 旅の1日に食べる物：人の食料と、ラバの飼料（財 → 1日の量）。
 let provisionsPerDay (w: World) (wagon: Rig) =
-    let add (m: Map<string, float>) g q = m.Add(g, (Map.tryFind g m |> Option.defaultValue 0.0) + q)
-    let grain =
-        if wagon.NoGrassShare <= 0.0 then wagon.GrainPerDay
-        else wagon.NoGrassPerDay |> Map.fold (fun m g q -> add m g (wagon.NoGrassShare * q)) wagon.GrainPerDay
-    (w.Player.Ration |> Map.toList |> List.map (fun (g, q) -> g, float q)) @ (grain |> Map.toList)
+    (w.Player.Ration |> Map.toList |> List.map (fun (g, q) -> g, float q)) @ (grainPerDay wagon |> Map.toList)
 
 /// priceAt：出発地での財の値段（食料と飼料を買う）。
 let costs (w: World) (wagon: Rig) (priceAt: string -> float) (path: Path) =
