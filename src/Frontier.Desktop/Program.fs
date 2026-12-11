@@ -79,6 +79,8 @@ type MainWindow() as this =
     let marketInfo = StackPanel(Spacing = 6.)
     let ledger = text 13. ""
     let contracts = StackPanel(Spacing = 6.)
+    let equipment = StackPanel(Spacing = 6.)
+    let mutable retired = false
     let log = text 13. ""
     let header = text 24. "西部の行商人  /  FRONTIER TRADER"
     let routeInfo = text 14. ""
@@ -135,6 +137,37 @@ type MainWindow() as this =
                 lateCount <- lateCount + 1
         state <- { state with Player = { p with Money = p.Money + cash; Consign = rest; Stats = { p.Stats with ConsignDone = p.Stats.ConsignDone + doneCount; ConsignLate = p.Stats.ConsignLate + lateCount; ConsignFees = p.Stats.ConsignFees + cash } } }
         if due.IsEmpty then "" else " / 契約精算 " + money cash
+    let changeOutfit (outfit: Outfit) =
+        let p = state.Player
+        let nextRig = Rig.ofOutfit world outfit
+        if not (Rig.isUsable nextRig) || weight () > float nextRig.CapacityLb then report "新しい編成では積荷を運べません。"
+        else
+            let ids = Set.union (p.Outfit.Parts |> Map.keys |> Set.ofSeq) (outfit.Parts |> Map.keys |> Set.ofSeq)
+            let mutable stocks = state.Stocks
+            let mutable cash = p.Money
+            let mutable valid = true
+            for id in ids do
+                let old = p.Outfit.Parts |> Map.tryFind id |> Option.defaultValue 0
+                let next = outfit.Parts |> Map.tryFind id |> Option.defaultValue 0
+                let q = float (next - old)
+                if q <> 0. then
+                    match Sim.cellOf state id p.Town with
+                    | Some(c,stock) when stock-q >= c.Floor && stock-q <= c.Ceil ->
+                        cash <- cash + (if q > 0. then -(Trip.buyCost c stock q) else Trip.sellRevenue c stock (-q))
+                        stocks <- stocks.Add(id, stocks[id].Add(p.Town, stock-q))
+                    | _ -> valid <- false
+            if not valid || cash < 0. || not (Double.IsFinite cash) then report "必要な家畜・荷馬車、または資金が不足しています。"
+            else
+                state <- { state with Stocks = stocks; Player = { p with Outfit = outfit; Money = cash } }
+                report ("編成を変更：" + outfit.Name)
+    let retire () =
+        if not state.Player.Consign.IsEmpty then report "受注中の運送契約を完了してください。"
+        else
+            let worth = Sim.netWorth world state state.Player
+            let ending = Sim.endingOf world worth
+            retired <- true
+            state <- { state with Player = { state.Player with Retired = Some(ending,worth) } }
+            report ("引退：" + ending.Name + " " + money worth + " / " + ending.Text)
     let travel () =
         match plan () with
         | Some path when selected <> state.Player.Town ->
@@ -169,14 +202,14 @@ type MainWindow() as this =
         let bottom = Border(Background = brush "#D8C9A9", Padding = Thickness(12.), Child = log)
         DockPanel.SetDock(bottom, Dock.Bottom)
         root.Children.Add bottom
-        let grid = Grid(ColumnDefinitions = ColumnDefinitions("230,*,360"))
+        let grid = Grid(ColumnDefinitions = ColumnDefinitions("250,*,400"))
         let left = StackPanel(Spacing = 8., Margin = Thickness(8.))
         left.Children.Add(text 19. "街道・目的地")
         left.Children.Add(ScrollViewer(Content = towns, MaxHeight = 480.))
         left.Children.Add routeInfo
         left.Children.Add(button "出発する" travel)
         left.Children.Add(button "町で1日待つ" wait)
-        grid.Children.Add left
+        grid.Children.Add(ScrollViewer(Content = left))
         let center = StackPanel(Spacing = 8., Margin = Thickness(12.))
         center.Children.Add(text 20. "西部の地図 / 交易回廊")
         center.Children.Add(Viewbox(Child = map, Stretch = Stretch.Uniform, MaxHeight = 330.))
@@ -186,14 +219,19 @@ type MainWindow() as this =
         infoButtons.Children.Add(button "選択町へ電信" (fun () -> getNews true))
         center.Children.Add infoButtons
         center.Children.Add(ScrollViewer(Content = marketInfo, MaxHeight = 200.))
-        Grid.SetColumn(center, 1)
-        grid.Children.Add center
+        let centerScroll = ScrollViewer(Content = center)
+        Grid.SetColumn(centerScroll, 1)
+        grid.Children.Add centerScroll
         let right = StackPanel(Spacing = 8., Margin = Thickness(8.))
         right.Children.Add(text 20. "市場・積荷")
         let tabs = TabControl(MinHeight = 420.)
         tabs.Items.Add(TabItem(Header = "市場", Content = ScrollViewer(Content = market)))
         tabs.Items.Add(TabItem(Header = "運送契約", Content = ScrollViewer(Content = contracts)))
-        tabs.Items.Add(TabItem(Header = "台帳", Content = ScrollViewer(Content = ledger)))
+        tabs.Items.Add(TabItem(Header = "編成", Content = ScrollViewer(Content = equipment)))
+        let ledgerPanel = StackPanel(Spacing = 8.)
+        ledgerPanel.Children.Add(button "引退する" retire)
+        ledgerPanel.Children.Add ledger
+        tabs.Items.Add(TabItem(Header = "台帳", Content = ScrollViewer(Content = ledgerPanel)))
         right.Children.Add tabs
         let scroll = ScrollViewer(Content = right)
         Grid.SetColumn(scroll, 2)
@@ -201,6 +239,9 @@ type MainWindow() as this =
         root.Children.Add grid
         this.Content <- root
         refresh <- fun () ->
+            if retired then
+                grid.IsEnabled <- false
+                log.Text <- message
             status.Text <- sprintf "%O  |  %s  |  現金 %s  |  積荷 %.1f / %.0f lb" state.Date (name state.Player.Town) (money state.Player.Money) (weight ()) (float (rig ()).CapacityLb)
             log.Text <- message
             ledger.Text <- "総資産（契約債務未控除） " + money (Sim.netWorth world state state.Player) + "\n\n" + String.concat "\n" history
@@ -256,6 +297,15 @@ type MainWindow() as this =
                         marketInfo.Children.Add(text 12. (g.Name + "  " + money (Market.priceAt c stock)))
                     | _ -> ()
             if marketInfo.Children.Count = 1 then marketInfo.Children.Add(text 12. "情報なし。新聞・電信で調べる。")
+            equipment.Children.Clear()
+            equipment.Children.Add(text 16. ("現在の編成：" + (rig ()).Name))
+            equipment.Children.Add(text 13. (sprintf "速度 %.1f mi/日 / 積載 %.0f lb" (float (rig ()).MilesPerDay) (float (rig ()).CapacityLb)))
+            for o in world.Player.Outfits do
+                let rr = Rig.ofOutfit world o
+                equipment.Children.Add(text 13. (sprintf "%s / %.0f lb / %.1f mi/日" o.Name (float rr.CapacityLb) (float rr.MilesPerDay)))
+                let b = button "この編成に変更" (fun () -> changeOutfit o)
+                b.IsEnabled <- o.Id <> state.Player.Outfit.Id
+                equipment.Children.Add b
             contracts.Children.Clear()
             for c in state.Player.Consign do
                 contracts.Children.Add(text 13. (sprintf "受注中：%s  %.1f lb / 残り%d日 / 残金%s" (name c.To) c.Lb (c.DueDay-state.Day) (money c.FeeLeft)))
