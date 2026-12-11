@@ -15,9 +15,9 @@ open Frontier.Core.Model
 
 let brush s = SolidColorBrush(Color.Parse s)
 let money (v: float) = sprintf "$%.2f" v
-let text size value = TextBlock(Text = value, FontSize = size, TextWrapping = TextWrapping.Wrap)
+let text size value = TextBlock(Text = value, FontSize = size, TextWrapping = TextWrapping.Wrap, Foreground = brush "#40382B")
 let button value action =
-    let b = Button(Content = value, Margin = Thickness(0., 3.))
+    let b = Button(Content = value, Margin = Thickness(0., 3.), Foreground = brush "#40382B", Background = brush "#F2EAD6")
     b.Click.Add(fun _ -> action ())
     b
 
@@ -34,7 +34,7 @@ type MainWindow() as this =
     let name id = world.Towns |> List.find (fun t -> t.Id = id) |> fun t -> t.Name
     let quantity id = state.Player.Cargo |> Map.tryFind id |> Option.map (fun c -> c.Qty) |> Option.defaultValue 0.
     let price id = Sim.cellOf state id state.Player.Town |> Option.map (fun (c,s) -> Market.priceAt c s) |> Option.defaultValue 0.
-    let weight () = world.Goods |> List.sumBy (fun g -> quantity g.Id * float g.WeightLb)
+    let weight () = (world.Goods |> List.sumBy (fun g -> quantity g.Id * float g.WeightLb)) + (state.Player.Consign |> List.sumBy (fun c -> c.Lb))
     let rig () = Sim.currentRig world state.Player
     let report msg =
         message <- msg
@@ -78,6 +78,7 @@ type MainWindow() as this =
     let map = Canvas(Width = 660., Height = 330., Background = brush "#DED0AF")
     let marketInfo = StackPanel(Spacing = 6.)
     let ledger = text 13. ""
+    let contracts = StackPanel(Spacing = 6.)
     let log = text 13. ""
     let header = text 24. "西部の行商人  /  FRONTIER TRADER"
     let routeInfo = text 14. ""
@@ -109,6 +110,31 @@ type MainWindow() as this =
             let p = state.Player
             state <- { state with Player = { p with Known = known; Money = p.Money - cost; Stats = { p.Stats with InfoSpent = p.Stats.InfoSpent + cost } } }
             report ((if wire then "電信 " else "新聞 ") + money cost)
+    let accept (o: Frontier.Core.Route.Offer) q =
+        if not (Double.IsFinite q) || q <= 0. || q > o.Qty || weight () + q * o.LbPerUnit > float (rig ()).CapacityLb then report "受注数量・積載容量を確認してください。"
+        else
+            let p = state.Player
+            let fee = q * o.FeePerUnit
+            let advance = fee * o.Advance
+            let c: Sim.Consignment = { Id = o.Id; Good = o.Good; To = o.To; Qty = q; Lb = q * o.LbPerUnit; FeeLeft = fee - advance; Advance = advance; DueDay = state.Day + o.DeadlineDays }
+            state <- { state with Player = { p with Money = p.Money + advance; Consign = c :: p.Consign; Taken = p.Taken.Add((p.Town,o.To,o.Good),state.Day + world.Services.Freight.OfferWindowDays); Stats = { p.Stats with ConsignFees = p.Stats.ConsignFees + advance; HauledLb = p.Stats.HauledLb + c.Lb } } }
+            report ("運送受注：" + name o.To + " 前金 " + money advance)
+    let settle () =
+        let p = state.Player
+        let due, rest = p.Consign |> List.partition (fun c -> c.To = p.Town)
+        let mutable cash = 0.
+        let mutable doneCount = 0
+        let mutable lateCount = 0
+        for c in due do
+            if state.Day <= c.DueDay then
+                cash <- cash + c.FeeLeft
+                doneCount <- doneCount + 1
+            else
+                let good = world.Goods |> List.find (fun g -> g.Id = c.Good)
+                cash <- cash - c.Advance - c.Qty * float good.BasePrice * world.Services.Freight.LatePenaltyShare
+                lateCount <- lateCount + 1
+        state <- { state with Player = { p with Money = p.Money + cash; Consign = rest; Stats = { p.Stats with ConsignDone = p.Stats.ConsignDone + doneCount; ConsignLate = p.Stats.ConsignLate + lateCount; ConsignFees = p.Stats.ConsignFees + cash } } }
+        if due.IsEmpty then "" else " / 契約精算 " + money cash
     let travel () =
         match plan () with
         | Some path when selected <> state.Player.Town ->
@@ -129,7 +155,8 @@ type MainWindow() as this =
                 state <- { state with Player = { state.Player with Cargo = cargo; Money = state.Player.Money - fee } }
                 let events = [ for _ in 1..days do yield tick () ] |> List.filter (String.IsNullOrWhiteSpace >> not)
                 state <- { state with Player = { state.Player with Town = selected; Stats = { state.Player.Stats with Visited = state.Player.Stats.Visited.Add selected; Miles = state.Player.Stats.Miles + List.sumBy (fun (l: Trip.LegUse) -> l.Miles) path.Legs } } }
-                report (name selected + " に到着（" + string days + "日） " + String.concat " / " events)
+                let settled = settle ()
+                report (name selected + " に到着（" + string days + "日） " + String.concat " / " events + settled)
         | _ -> report "移動先を選択してください。"
     do
         this.Background <- brush "#E9DFC8"
@@ -165,6 +192,7 @@ type MainWindow() as this =
         right.Children.Add(text 20. "市場・積荷")
         let tabs = TabControl(MinHeight = 420.)
         tabs.Items.Add(TabItem(Header = "市場", Content = ScrollViewer(Content = market)))
+        tabs.Items.Add(TabItem(Header = "運送契約", Content = ScrollViewer(Content = contracts)))
         tabs.Items.Add(TabItem(Header = "台帳", Content = ScrollViewer(Content = ledger)))
         right.Children.Add tabs
         let scroll = ScrollViewer(Content = right)
@@ -175,14 +203,19 @@ type MainWindow() as this =
         refresh <- fun () ->
             status.Text <- sprintf "%O  |  %s  |  現金 %s  |  積荷 %.1f / %.0f lb" state.Date (name state.Player.Town) (money state.Player.Money) (weight ()) (float (rig ()).CapacityLb)
             log.Text <- message
-            ledger.Text <- "総資産 " + money (Sim.netWorth world state state.Player) + "\n\n" + String.concat "\n" history
+            ledger.Text <- "総資産（契約債務未控除） " + money (Sim.netWorth world state state.Player) + "\n\n" + String.concat "\n" history
             towns.Children.Clear()
             for t in world.Towns do
                 if state.Result.State.Towns.Contains t.Id then
                     towns.Children.Add(button ((if t.Id = selected then "● " else "○ ") + t.Name) (fun () -> selected <- t.Id; refresh ()))
             routeInfo.Text <-
                 match plan () with
-                | Some p -> sprintf "%s → %s\n約 %d 日" (name state.Player.Town) (name selected) (int (ceil p.Days))
+                | Some p ->
+                    let days = int (ceil p.Days)
+                    let c = Trip.costs world (rig ()) price { p with Days = float days }
+                    let fee = c.Fixed - c.FoodCost + c.RailMiles * float world.Modes.Rail.PlayerFreightPerLbMile * weight ()
+                    let supplies = Trip.provisionsPerDay world (rig ()) |> List.groupBy fst |> List.map (fun (g,xs) -> let q = float days * List.sumBy snd xs in sprintf "%s %.2f / %.2f" (world.Goods |> List.find (fun x -> x.Id = g) |> fun x -> x.Name) (quantity g) q)
+                    sprintf "%s → %s\n約 %d 日 / 旅費 %s\n水 %.1f lb\n%s" (name state.Player.Town) (name selected) days (money fee) c.WaterLb (String.concat "\n" supplies)
                 | None -> "利用できる経路がありません。"
             let openLines = world.Routes |> List.filter (fun r -> state.Result.State.RailOpen.Contains r.Id && (world.Towns |> List.exists (fun t -> t.Id = r.A)) && (world.Towns |> List.exists (fun t -> t.Id = r.B))) |> List.map (fun r -> name r.A + " ━ " + name r.B)
             detail.Text <- "現在地：" + name state.Player.Town + "\n目的地：" + name selected + "\n\n開通済み鉄道\n" + (if openLines.IsEmpty then "未開通" else String.concat "\n" openLines)
@@ -223,6 +256,17 @@ type MainWindow() as this =
                         marketInfo.Children.Add(text 12. (g.Name + "  " + money (Market.priceAt c stock)))
                     | _ -> ()
             if marketInfo.Children.Count = 1 then marketInfo.Children.Add(text 12. "情報なし。新聞・電信で調べる。")
+            contracts.Children.Clear()
+            for c in state.Player.Consign do
+                contracts.Children.Add(text 13. (sprintf "受注中：%s  %.1f lb / 残り%d日 / 残金%s" (name c.To) c.Lb (c.DueDay-state.Day) (money c.FeeLeft)))
+            for o in Sim.offersAt world state state.Player.Town do
+                let g = world.Goods |> List.find (fun g -> g.Id = o.Good)
+                contracts.Children.Add(text 13. (sprintf "%s → %s  最大%.2f口 / %d日 / %s毎口" g.Name (name o.To) o.Qty o.DeadlineDays (money o.FeePerUnit)))
+                let q = TextBox(Text = "1", Width = 80.)
+                let controls = StackPanel(Orientation = Orientation.Horizontal, Spacing = 6.)
+                controls.Children.Add q
+                controls.Children.Add(button "受注" (fun () -> match Double.TryParse q.Text with | true, v -> accept o v | _ -> report "数量を入力してください。"))
+                contracts.Children.Add controls
             market.Children.Clear()
             for g in world.Goods do
                 if g.IsCargo then
