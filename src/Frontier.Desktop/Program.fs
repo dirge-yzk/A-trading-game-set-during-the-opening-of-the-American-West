@@ -2,6 +2,8 @@ module Frontier.Desktop.Program
 
 open System
 open System.IO
+open System.Text.Json
+open System.Security.Cryptography
 open System.Collections.Generic
 open Avalonia
 open Avalonia.Controls
@@ -21,9 +23,32 @@ let button value action =
     b.Click.Add(fun _ -> action ())
     b
 
+// Persist data only; the compiled economic functions are rebuilt on load.
+type SaveGame =
+    { Version: int
+      DataHash: string
+      Date: DateOnly
+      Day: int
+      Config: Config.Config
+      Stocks: Map<string, Map<string, float>>
+      Buffalo: Map<string, float>
+      Built: Map<string, float>
+      Player: Sim.Player
+      History: Map<string, Map<string, float>> list
+      RailHistory: (Config.Config * Map<string, float>) list
+      Shocks: Sim.ShockRun list
+      Log: string list }
+
 type MainWindow() as this =
     inherit Window(Title = "西部の行商人", Width = 1280., Height = 820., MinWidth = 900., MinHeight = 650.)
-    let world = Data.load (Path.Combine(AppContext.BaseDirectory, "data"))
+    let dataDir = Path.Combine(AppContext.BaseDirectory, "data")
+    let world = Data.load dataDir
+    let dataHash =
+        Directory.GetFiles(dataDir, "*.json")
+        |> Array.sort
+        |> Array.map (fun path -> Path.GetFileName path + ":" + Convert.ToHexString(SHA256.HashData(File.ReadAllBytes path)))
+        |> String.concat ";"
+    let savePath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "FrontierTrader", "save.json")
     let cache = Dictionary<Config.Config, Analysis.ConfigResult>(HashIdentity.Structural)
     let mutable state = { Sim.start world cache (DateOnly(1865, 7, 1)) "omaha" 300. with Knowledge = Sim.Fog; Shocks = Sim.drawShocks world 1 }
     let mutable selected = state.Player.Town
@@ -84,7 +109,9 @@ type MainWindow() as this =
     let log = text 13. ""
     let header = text 24. "西部の行商人  /  FRONTIER TRADER"
     let routeInfo = text 14. ""
-    let plan () = Trip.shortestPaths world (Sim.travelState state) (rig ()) state.Player.Town |> Map.tryFind selected
+    let plan () =
+        let mode = if state.Player.Stored.IsSome then Trip.RailOnly else Trip.AnyMode
+        Trip.shortestPathsBy mode world (Sim.travelState state) (rig ()) state.Player.Town |> Map.tryFind selected
     let getNews (wire: bool) =
         let svc = world.Services.News
         let st = state.Result.State
@@ -140,7 +167,7 @@ type MainWindow() as this =
     let changeOutfit (outfit: Outfit) =
         let p = state.Player
         let nextRig = Rig.ofOutfit world outfit
-        if not (Rig.isUsable nextRig) || weight () > float nextRig.CapacityLb then report "新しい編成では積荷を運べません。"
+        if p.Stored.IsSome || not (Rig.isUsable nextRig) || weight () > float nextRig.CapacityLb then report "新しい編成では積荷を運べません。"
         else
             let ids = Set.union (p.Outfit.Parts |> Map.keys |> Set.ofSeq) (outfit.Parts |> Map.keys |> Set.ofSeq)
             let mutable stocks = state.Stocks
@@ -160,6 +187,55 @@ type MainWindow() as this =
             else
                 state <- { state with Stocks = stocks; Player = { p with Outfit = outfit; Money = cash } }
                 report ("編成を変更：" + outfit.Name)
+    let toggleStorage () =
+        let p = state.Player
+        match p.Stored with
+        | Some st when st.Town = p.Town ->
+            if weight () > float (Rig.ofOutfit world p.Outfit).CapacityLb then report "積荷が編成の容量を超えています。"
+            else
+                state <- { state with Player = { p with Stored = None } }
+                report "編成を受け取った。"
+        | Some st -> report ("編成は " + name st.Town + " に預けられています。")
+        | None ->
+            let rail = world.Routes |> List.exists (fun r -> state.Result.State.RailOpen.Contains r.Id && (r.A = p.Town || r.B = p.Town))
+            let fee = Sim.liveryCost world p.Outfit price
+            if not rail || weight () > float world.Services.RailTravel.CarloadLb then report "この町では編成を預けて鉄道旅行できません。"
+            else
+                state <- { state with Player = { p with Stored = Some { Town = p.Town; CostPerDay = fee } } }
+                report ("編成を預けた。1日 " + money fee)
+    let save () =
+        try
+            let s = state
+            let snapshot: SaveGame =
+                { Version = 1; DataHash = dataHash; Date = s.Date; Day = s.Day; Config = s.Config; Stocks = s.Stocks; Buffalo = s.Buffalo
+                  Built = s.Built; Player = s.Player; History = s.History; RailHistory = s.RailHistory; Shocks = s.Shocks; Log = history }
+            let json = JsonSerializer.Serialize(snapshot, Data.jsonOptions)
+            Directory.CreateDirectory(Path.GetDirectoryName savePath) |> ignore
+            File.WriteAllText(savePath + ".tmp", json)
+            File.Move(savePath + ".tmp", savePath, true)
+            report "ゲームを保存した。"
+        with ex -> report ("保存できません：" + ex.Message)
+    let load () =
+        try
+            let v = JsonSerializer.Deserialize<SaveGame>(File.ReadAllText savePath, Data.jsonOptions)
+            if v.Version <> 1 || v.DataHash <> dataHash then failwith "セーブのバージョンまたは仕様データが異なります。"
+            if v.Day < 0 || v.Player.Trip.IsSome || v.Player.Route.IsSome || not (Double.IsFinite v.Player.Money) then failwith "セーブ状態が不正です。"
+            if not (Config.isReachable world v.Config) then failwith "世界の構成が不正です。"
+            let result = Analysis.run world v.Config
+            if not (result.State.Towns.Contains v.Player.Town) then failwith "現在地が不正です。"
+            for KeyValue(g,gr) in result.Goods do
+                for cell in gr.System.Cells do
+                    let stock = v.Stocks[g][cell.Town]
+                    if not (Double.IsFinite stock) || stock < cell.Floor - 1e-8 || stock > cell.Ceil + 1e-8 then failwith "市場在庫が不正です。"
+            let next = { state with Date = v.Date; Day = v.Day; Config = v.Config; Result = result; Stocks = v.Stocks; Buffalo = v.Buffalo; Built = v.Built; Player = v.Player; History = v.History; RailHistory = v.RailHistory; Shocks = v.Shocks }
+            cache[v.Config] <- result
+            state <- next
+            history <- v.Log
+            selected <- state.Player.Town
+            retired <- state.Player.Retired.IsSome
+            railReport <- ""
+            report "ゲームを読み込んだ。"
+        with ex -> report ("読み込めません：" + ex.Message)
     let retire () =
         if not state.Player.Consign.IsEmpty then report "受注中の運送契約を完了してください。"
         else
@@ -197,6 +273,10 @@ type MainWindow() as this =
         let top = StackPanel(Spacing = 6., Margin = Thickness(0.,0.,0.,12.))
         top.Children.Add header
         top.Children.Add status
+        let saveButtons = StackPanel(Orientation = Orientation.Horizontal, Spacing = 8.)
+        saveButtons.Children.Add(button "保存" save)
+        saveButtons.Children.Add(button "読込" load)
+        top.Children.Add saveButtons
         DockPanel.SetDock(top, Dock.Top)
         root.Children.Add top
         let bottom = Border(Background = brush "#D8C9A9", Padding = Thickness(12.), Child = log)
@@ -239,9 +319,7 @@ type MainWindow() as this =
         root.Children.Add grid
         this.Content <- root
         refresh <- fun () ->
-            if retired then
-                grid.IsEnabled <- false
-                log.Text <- message
+            grid.IsEnabled <- not retired
             status.Text <- sprintf "%O  |  %s  |  現金 %s  |  積荷 %.1f / %.0f lb" state.Date (name state.Player.Town) (money state.Player.Money) (weight ()) (float (rig ()).CapacityLb)
             log.Text <- message
             ledger.Text <- "総資産（契約債務未控除） " + money (Sim.netWorth world state state.Player) + "\n\n" + String.concat "\n" history
@@ -299,12 +377,13 @@ type MainWindow() as this =
             if marketInfo.Children.Count = 1 then marketInfo.Children.Add(text 12. "情報なし。新聞・電信で調べる。")
             equipment.Children.Clear()
             equipment.Children.Add(text 16. ("現在の編成：" + (rig ()).Name))
+            equipment.Children.Add(button (if state.Player.Stored.IsSome then "編成を受け取る" else "編成を預けて鉄道で移動") toggleStorage)
             equipment.Children.Add(text 13. (sprintf "速度 %.1f mi/日 / 積載 %.0f lb" (float (rig ()).MilesPerDay) (float (rig ()).CapacityLb)))
             for o in world.Player.Outfits do
                 let rr = Rig.ofOutfit world o
                 equipment.Children.Add(text 13. (sprintf "%s / %.0f lb / %.1f mi/日" o.Name (float rr.CapacityLb) (float rr.MilesPerDay)))
                 let b = button "この編成に変更" (fun () -> changeOutfit o)
-                b.IsEnabled <- o.Id <> state.Player.Outfit.Id
+                b.IsEnabled <- state.Player.Stored.IsNone && o.Id <> state.Player.Outfit.Id
                 equipment.Children.Add b
             contracts.Children.Clear()
             for c in state.Player.Consign do
