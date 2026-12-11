@@ -14,6 +14,7 @@ let private goodOf (w: World) id = w.Goods |> List.find (fun g -> g.Id = id)
 let stats (w: World) (name: string) (parts: Map<string, int>) : Rig =
     let items = parts |> Map.toList |> List.filter (fun (_, n) -> n > 0) |> List.map (fun (id, n) -> goodOf w id, float n)
     let animals = items |> List.choose (fun (g, n) -> g.Draft |> Option.map (fun d -> d, n))
+    let draftIds = items |> List.choose (fun (g, _) -> g.Draft |> Option.map (fun d -> g.Id, float d.MilesPerDay))
     let wagons = items |> List.choose (fun (g, n) -> g.Vehicle |> Option.map (fun v -> v, n))
     let cap = wagons |> List.sumBy (fun (v, n) -> float v.CapacityLb * n)
     let tare = wagons |> List.sumBy (fun (v, n) -> float v.TareLb * n)
@@ -28,6 +29,14 @@ let stats (w: World) (name: string) (parts: Map<string, int>) : Rig =
         |> List.groupBy fst
         |> List.map (fun (g, xs) -> g, xs |> List.sumBy snd)
         |> Map.ofList
+      NoGrassPerDay =
+        animals
+        |> List.choose (fun (d, n) -> d.NoGrass |> Option.map (fun gr -> gr.Good, float gr.QtyPerDay * n))
+        |> List.groupBy fst
+        |> List.map (fun (g, xs) -> g, xs |> List.sumBy snd)
+        |> Map.ofList
+      NoGrassShare = 0.0
+      Draft = draftIds
       WaterLbPerDay = (float w.Player.WaterLbPerDay + (animals |> List.sumBy (fun (d, n) -> float d.WaterLbPerDay * n))) * 1.0<lb/day>
       WearCostPerMile = (wagons |> List.sumBy (fun (v, n) -> float v.WearCostPerMile * n)) * 1.0<usd/mi>
       RailWeightLb = (items |> List.sumBy (fun (g, n) -> float g.WeightLb * n)) * 1.0<lb>

@@ -53,6 +53,7 @@ let private legsFrom (w: World) (st: State) (wagon: Rig) (pm: PathMode) =
                   | TrailOnly -> r.Trail |> Option.map (fun l -> "trail", l)
                   | AnyMode -> Market.activeLeg st r
                   | RailOnly -> Market.activeLeg st r |> Option.filter (fun (m, _) -> m = "rail")
+                  |> Option.filter (fun (m, _) -> not (m = "trail" && st.TrailClosed.Contains r.Id))
               match active with
               | Some(mode, leg) ->
                   let speed =
@@ -67,6 +68,30 @@ let private legsFrom (w: World) (st: State) (wagon: Rig) (pm: PathMode) =
                   yield mk r.A r.B
                   yield mk r.B r.A
               | None -> () ]
+
+/// その日の季節で旅の性質を変えた編成：陸路の速さ（雪・ぬかるみ）、草の無い日の飼料、乾いた区間の水。
+/// 暦で決まり乱数は無い（行商人が先を読める）。鉄道の区間には効かない（速さは鉄道の値、水は要らない）。
+/// 旅の間の季節は出発の日の物で通す（道中で月が変わっても旅の日数は変えない）。
+let inSeason (w: World) (date: System.DateOnly) (r: Rig) : Rig =
+    let t = w.Variation.Seasons.Travel
+    { r with
+        MilesPerDay =
+            match r.Draft with
+            | [] -> r.MilesPerDay
+            | ds ->
+                ds
+                |> List.map (fun (id, v) -> v * (match Map.tryFind id t.TrailSpeed with Some xs -> Market.monthly xs date | None -> 1.0))
+                |> List.min
+                |> fun v -> v * 1.0<mi/day>
+        NoGrassShare = 1.0 - Market.monthly t.Grazing date
+        WaterLbPerDay = r.WaterLbPerDay * Market.monthly t.DryWater date }
+
+/// その日にその編成が通れない陸路
+let closedOn (w: World) (date: System.DateOnly) (r: Rig) : Set<string> =
+    w.Variation.Seasons.Travel.Closures
+    |> List.filter (fun c -> List.contains date.Month c.Months && (c.Draft.IsEmpty || r.Draft |> List.exists (fun (id, _) -> List.contains id c.Draft)))
+    |> List.collect _.Routes
+    |> Set.ofList
 
 /// 出発地から各町への最短（日数）の道（ダイクストラ法）。pm で通る道の種類を選ぶ。
 let shortestPathsBy (pm: PathMode) (w: World) (st: State) (wagon: Rig) (origin: string) : Map<string, Path> =
@@ -134,7 +159,11 @@ type Costs =
 
 /// 旅の1日に食べる物：人の食料と、ラバの飼料（財 → 1日の量）。
 let provisionsPerDay (w: World) (wagon: Rig) =
-    (w.Player.Ration |> Map.toList |> List.map (fun (g, q) -> g, float q)) @ (wagon.GrainPerDay |> Map.toList)
+    let add (m: Map<string, float>) g q = m.Add(g, (Map.tryFind g m |> Option.defaultValue 0.0) + q)
+    let grain =
+        if wagon.NoGrassShare <= 0.0 then wagon.GrainPerDay
+        else wagon.NoGrassPerDay |> Map.fold (fun m g q -> add m g (wagon.NoGrassShare * q)) wagon.GrainPerDay
+    (w.Player.Ration |> Map.toList |> List.map (fun (g, q) -> g, float q)) @ (grain |> Map.toList)
 
 /// priceAt：出発地での財の値段（食料と飼料を買う）。
 let costs (w: World) (wagon: Rig) (priceAt: string -> float) (path: Path) =

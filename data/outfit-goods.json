@@ -12,8 +12,8 @@
   "elasticity": 1.0,
   "recoveryPerDay": 0.01,
   "floorShare": 0.4,
-  "draft": { "pullLb": 850, "milesPerDay": 13, "feedPerDay": 0.02, "waterLbPerDay": 100 },
-  "note": "値段：ユタで 2 くびき $180–200（1860–61・中）＝1頭 約 $45–50。引く力：5–6 くびきで 6,000–7,000 lb（中）＋自重から出した。積んで 12–15 マイル/日（中）。草で生きられるので穀物は要らない（中）"
+  "draft": { "pullLb": 850, "milesPerDay": 13, "feedPerDay": 0.02, "waterLbPerDay": 100, "noGrass": { "good": "grain", "qtyPerDay": 0.15 } },
+  "note": "値段：ユタで 2 くびき $180–200（1860–61・中）＝1頭 約 $45–50。引く力：5–6 くびきで 6,000–7,000 lb（中）＋自重から出した。積んで 12–15 マイル/日（中）。草で生きられるので穀物は要らない（中）。草の無い月（冬）は 1 日 0.15 袋（15 lb）の穀物を積む：牛の記録が無いのでラバの規定（干し草 14 lb＋穀物 9 lb、穀物だけなら 15 lb）を当てた（推定、docs/research/seasonal-roads.md §6.1）"
  },
  {
   "id": "mule",
@@ -25,8 +25,8 @@
   "elasticity": 1.0,
   "recoveryPerDay": 0.01,
   "floorShare": 0.4,
-  "draft": { "pullLb": 750, "milesPerDay": 16, "feedPerDay": 0.05, "waterLbPerDay": 70, "grain": { "good": "grain", "qtyPerDay": 0.1 } },
-  "note": "値段：陸軍の購入 $170–195/頭（1865 年度・中）。速さ 約 16 マイル/日（中）。穀物 9–12 lb/日＋干し草（中）。引く力は 6 頭立てで 2,000–3,000 lb の積荷（低〜中）から出した"
+  "draft": { "pullLb": 750, "milesPerDay": 16, "feedPerDay": 0.05, "waterLbPerDay": 70, "grain": { "good": "grain", "qtyPerDay": 0.1 }, "noGrass": { "good": "grain", "qtyPerDay": 0.05 } },
+  "note": "値段：陸軍の購入 $170–195/頭（1865 年度・中）。速さ 約 16 マイル/日（中）。穀物 9–12 lb/日＋干し草（中）。草の無い月は干し草の代わりに 0.05 袋を足す（穀物だけなら 15 lb、1863 年の Meade の命令・中）。引く力は 6 頭立てで 2,000–3,000 lb の積荷（低〜中）から出した"
  },
  {
   "id": "light_wagon",

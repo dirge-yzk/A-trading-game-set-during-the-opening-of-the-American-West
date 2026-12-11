@@ -212,8 +212,9 @@ let ``編成：積める重さは荷馬車の容量と家畜の力の小さい�
 let ``道筋の計画：食料が足り、どの区間も積める重さを超えない`` () =
     let _, r = all.Value.Head
     let w = world.Value
-    for outfit in w.Player.Outfits do
-        let rig = Rig.ofOutfit w outfit
+    // 季節で変えた編成（1 月：草が無く遅い、7 月：水が多く要る）でも確かめる
+    for outfit, date in List.allPairs w.Player.Outfits [ DateOnly(1866, 1, 15); DateOnly(1866, 7, 15) ] do
+        let rig = Trip.inSeason w date (Rig.ofOutfit w outfit)
         let lookup = Analysis.cell r
         let shortest t = Trip.shortestPaths w r.State rig t
         for stops, paths in Route.routes shortest (fun _ -> true) "omaha" 3 3 do
@@ -232,3 +233,31 @@ let ``道筋の計画：食料が足り、どの区間も積める重さを超�
                 let lb = w.Goods |> List.sumBy (fun g -> max 0.0 (aboard g.Id) * weight g.Id)
                 let water = (Trip.costs w rig (fun _ -> 1.0) paths[k]).WaterLb
                 Assert.True(lb <= float rig.CapacityLb - water + 1e-6, $"区間 {k} で {lb} ポンド")
+
+[<Fact>]
+let ``旅の季節：草の無い月は飼料を積み、陸路は遅く、閉じた道は通れない`` () =
+    let w = world.Value
+    let _, r = all.Value.Head
+    let ox = w.Player.Outfits |> List.find (fun o -> o.Parts.ContainsKey "ox") |> Rig.ofOutfit w
+    let jan, jul = Trip.inSeason w (DateOnly(1866, 1, 15)) ox, Trip.inSeason w (DateOnly(1866, 7, 15)) ox
+    let grain (r: Rig) = Trip.provisionsPerDay w r |> List.filter (fun (g, _) -> g = "grain") |> List.sumBy snd
+    let t = w.Variation.Seasons.Travel
+    if t.Grazing[0] < 1.0 then Assert.True(grain jan > grain jul, "1 月に飼料が増えない")
+    match Map.tryFind "ox" t.TrailSpeed with
+    | Some xs when xs[0] < xs[6] -> Assert.True(jan.MilesPerDay < jul.MilesPerDay, "1 月に遅くならない")
+    | _ -> ()
+    // 牛を連れた編成だけが閉じる道は、ラバの編成には閉じない
+    for c in t.Closures do
+        if List.contains "ox" c.Draft && not (List.contains "mule" c.Draft) then
+            let mule = w.Player.Outfits |> List.find (fun o -> o.Parts.ContainsKey "mule" && not (o.Parts.ContainsKey "ox")) |> Rig.ofOutfit w
+            let m = c.Months.Head
+            let d = DateOnly(1866, m, 15)
+            Assert.True(c.Routes |> List.forall (Trip.closedOn w d ox).Contains, "牛の編成に道が閉じない")
+            Assert.True(c.Routes |> List.forall (fun r -> not ((Trip.closedOn w d mule).Contains r)), "ラバの編成にも道が閉じた")
+    // 閉じた道：陸路しかない道を1本閉じると、その道は最短の道に使われない
+    match w.Routes |> List.tryFind (fun x -> x.Rail.IsNone && x.Trail.IsSome && r.State.Towns.Contains x.A && r.State.Towns.Contains x.B) with
+    | Some route ->
+        let st = { r.State with TrailClosed = Set.singleton route.Id }
+        for KeyValue(_, path) in Trip.shortestPaths w st jul route.A do
+            Assert.True(path.Legs |> List.forall (fun l -> l.Route <> route.Id), $"閉じた道 {route.Id} を通った")
+    | None -> ()

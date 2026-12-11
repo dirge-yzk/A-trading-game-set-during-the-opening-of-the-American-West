@@ -26,6 +26,8 @@ type DraftSpec =
       FeedPerDay: float<usd / day>
       /// 穀物が要る家畜（ラバ）が1日に食べる飼料の財と量。旅の日数分を出発地で買って積む（積荷の容量を使う）
       Grain: GrainNeed option
+      /// 草が無い日（冬）に余分に要る飼料（草で生きる牛は干し草の代わりに穀物を積む）。草の具合は季節の表（data/variations.json）
+      NoGrass: GrainNeed option
       /// 1日に要る水の重さ（乾いた区間ではこれを積む）
       WaterLbPerDay: float<lb / day> }
 
@@ -197,6 +199,12 @@ type Rig =
       UpkeepPerDay: float<usd / day>
       /// 家畜が1日に食べる飼料（財 → 量）
       GrainPerDay: Map<string, float>
+      /// 草が無い日に余分に要る飼料（財 → 量）。旅の間だけ要る（町で待つ間は冬の放牧地に出す）
+      NoGrassPerDay: Map<string, float>
+      /// 草の無さ（0〜1）。季節で変えた編成（Trip.inSeason）で決まる。旅の飼料 = GrainPerDay + これ × NoGrassPerDay
+      NoGrassShare: float
+      /// 家畜の種類と夏の速さ（季節で速さを変えるため）
+      Draft: (string * float) list
       /// 人と家畜の水
       WaterLbPerDay: float<lb / day>
       /// 荷馬車の摩耗の和
@@ -295,10 +303,28 @@ type SeasonalGood =
       Months: float list
       Note: string option }
 
+/// 冬に閉じる陸路（峠など）。その月は、Draft の家畜を連れた編成は通れない（空なら全ての編成）
+type Closure =
+    { Routes: string list
+      Months: int list
+      Draft: string list
+      Note: string option }
+
+/// 行商人の旅の季節（暦で決まり、乱数は無い）。月ごとの値（各月 15 日・間は線形）
+type TravelSeasons =
+    { /// 陸路の速さの倍率（雪・ぬかるみ）。家畜ごと（財の Id → 月ごとの値）。編成の速さは一番遅い家畜
+      TrailSpeed: Map<string, float list>
+      /// 草の具合（1 = 草で足りる、0 = 草が無く飼料を積む）
+      Grazing: float list
+      /// 乾いた区間で積む水の倍率（夏に水場が枯れる）
+      DryWater: float list
+      Closures: Closure list }
+
 type Seasons =
     { /// 見えない商人の陸路の流れの倍率（月ごと。冬は平原の荷馬車が止まる）
       TrailFlow: float list
-      Goods: SeasonalGood list }
+      Goods: SeasonalGood list
+      Travel: TravelSeasons }
 
 /// 史実の値段の揺れ（出来事）。始まる日・続く日数・強さは、ゲームごとに幅の中から乱数で決まる（暗記されないため）。
 /// 世界の更新式は強さの幅の全体で静的に検査するので、どの強さを引いても縮小と単調性の保証は残る。

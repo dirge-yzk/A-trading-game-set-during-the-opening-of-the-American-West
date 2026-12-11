@@ -61,6 +61,8 @@ type State =
       Towns: Set<string>
       /// 鉄道が開いた街道
       RailOpen: Set<string>
+      /// 行商人が通れない陸路（冬の峠など。行商人の旅だけに効き、見えない商人の流れは季節の倍率で別に弱める）
+      TrailClosed: Set<string>
       /// 外の市場の値段（出来事による上書き込み）
       ExtPrice: string -> string -> float<usd / qty> option
       /// 町・財ごとの目標在庫の倍率（出来事による）
@@ -101,6 +103,7 @@ let state (w: World) (c: Config) : State =
     { Config = c
       Towns = towns
       RailOpen = rail
+      TrailClosed = Set.empty
       ExtPrice = extPrice
       TargetScale = fun t g -> Map.tryFind (t, g) scales |> Option.defaultValue 1.0
       Camps = camps }

@@ -121,6 +121,21 @@ let validate (w: World) : string list =
           if not (goods.Contains sg.Good) then yield $"季節の財 {sg.Good} が無い"
           if not (List.contains sg.Where [ "all"; "producers"; "consumers" ]) then yield $"季節の財 {sg.Good} の where が不正：{sg.Where}"
           yield! months $"季節の財 {sg.Good}" sg.Months
+      let tr = v.Seasons.Travel
+      for KeyValue(id, xs) in tr.TrailSpeed do
+          if not (goods.Contains id) then yield $"陸路の速さの季節の家畜 {id} が無い"
+          yield! months $"陸路の速さの季節 {id}" xs
+      yield! months "乾いた区間の水の季節" tr.DryWater
+      if tr.Grazing.Length <> 12 || tr.Grazing |> List.exists (fun x -> x < 0.0 || x > 1.0) then yield "草の具合は 0〜1 の 12 個"
+      for c in tr.Closures do
+          for r in c.Routes do
+              match w.Routes |> List.tryFind (fun x -> x.Id = r) with
+              | None -> yield $"冬に閉じる道 {r} が無い"
+              | Some x when x.Trail.IsNone -> yield $"冬に閉じる道 {r} に陸路が無い"
+              | _ -> ()
+          if c.Months.IsEmpty || c.Months |> List.exists (fun m -> m < 1 || m > 12) then yield $"冬に閉じる道 {c.Routes} の月が不正"
+          for d in c.Draft do
+              if not (goods.Contains d) then yield $"冬に閉じる道 {c.Routes} の家畜 {d} が無い"
       let range name (r: Range option) =
           match r with
           | Some r when r.Min <= 0.0 || r.Max < r.Min -> [ $"{name} の幅が不正" ]

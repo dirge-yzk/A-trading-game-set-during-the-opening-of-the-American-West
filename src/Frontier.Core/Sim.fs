@@ -218,10 +218,9 @@ let paramValues (w: World) (s: State) (good: Good) (sys: Market.System) : float[
         min p.Hi (max p.Lo v))
 
 /// 行商人が旅に使う世界の形：鉄道の倍率がある出来事（雪の封鎖など）の間は、その道の鉄道に乗れない
-let travelState (s: State) : Config.State =
+let travelState (w: World) (s: State) : Config.State =
     let closed = activeShocks s |> List.filter (fun r -> r.Shock.RailFactor.IsSome) |> List.collect (fun r -> r.Shock.Routes) |> Set.ofList
-    if closed.IsEmpty then s.Result.State
-    else { s.Result.State with RailOpen = Set.difference s.Result.State.RailOpen closed }
+    { s.Result.State with RailOpen = Set.difference s.Result.State.RailOpen closed }
 
 /// 式を読むときの値：在庫と、その日の倍率
 let private envOf (w: World) (s: State) (g: string) (sys: Market.System) =
@@ -284,7 +283,7 @@ let private observe (w: World) (s: State) (p: Player) : Player * string list =
         | None -> ()
     for r in w.Routes do
         let other = if r.A = here then Some r.B elif r.B = here then Some r.A else None
-        match other, Market.activeLeg (travelState s) r with
+        match other, Market.activeLeg (travelState w s) r with
         | Some o, Some(mode, leg) when s.Result.State.Towns.Contains o ->
             let speed = if mode = "rail" then nw.RailMilesPerDay else nw.RumorMilesPerDay
             let lag = max 1 (int (ceil (float (leg.Miles / speed))))
@@ -480,8 +479,8 @@ let telegraphOffices (w: World) (st: Config.State) : Set<string> =
     Set.ofList (listed @ rail)
 
 /// 編成を預けたときの1日の預け賃：放牧の餌＋飼料（その町の値段）＋1頭・1台あたりの世話賃。
-let liveryCost (w: World) (o: Outfit) (priceHere: string -> float) =
-    let rig = Rig.ofOutfit w o
+let liveryCost (w: World) (date: DateOnly) (o: Outfit) (priceHere: string -> float) =
+    let rig = Trip.inSeason w date (Rig.ofOutfit w o)
     float rig.UpkeepPerDay
     + (rig.GrainPerDay |> Map.toList |> List.sumBy (fun (g, q) -> q * priceHere g))
     + float (o.Parts |> Map.toList |> List.sumBy snd) * float w.Services.RailTravel.LiveryPerHeadPerDay
@@ -490,14 +489,15 @@ let liveryCost (w: World) (o: Outfit) (priceHere: string -> float) =
 let railRig (w: World) (costPerDay: float) : Rig =
     let rt = w.Services.RailTravel
     { Name = "鉄道（編成は預けた）"; CapacityLb = rt.CarloadLb; MilesPerDay = 1.0<mi/day>
-      UpkeepPerDay = costPerDay * 1.0<usd/day>; GrainPerDay = Map.empty
+      UpkeepPerDay = costPerDay * 1.0<usd/day>; GrainPerDay = Map.empty; NoGrassPerDay = Map.empty; NoGrassShare = 0.0; Draft = []
       WaterLbPerDay = w.Player.WaterLbPerDay; WearCostPerMile = 0.0<usd/mi>; RailWeightLb = 0.0<lb>
       RailFarePerMile = rt.PassengerFarePerMile }
 
-let currentRig (w: World) (p: Player) =
+/// 今の編成（その日の季節で変えた物）
+let currentRig (w: World) (date: DateOnly) (p: Player) =
     match p.Stored with
     | Some st -> railRig w st.CostPerDay
-    | None -> Rig.ofOutfit w p.Outfit
+    | None -> Trip.inSeason w date (Rig.ofOutfit w p.Outfit)
 
 /// 資産：所持金＋積荷を今の町で売った額（市場が無ければ基準価格）＋編成を預け先か今の町で売った額。
 let netWorth (w: World) (s: State) (p: Player) =
@@ -544,7 +544,7 @@ let private actLive (w: World) (s: State) (p0: Player) : Player * Map<string, Ma
         p <- { p with Cargo = p.Cargo.Add(g, { Qty = old.Qty + q; Cost = old.Cost + v }) }
     // 旅の1日：積んでいる食料と飼料を食べる。足りなければ道中で買う（元の値段）
     let eat () =
-        let rig = currentRig w p
+        let rig = currentRig w s.Date p
         for g, perDay in Trip.provisionsPerDay w rig do
             let got, _ = removeCargo g perDay
             if perDay - got > 1e-9 then
@@ -564,7 +564,7 @@ let private actLive (w: World) (s: State) (p0: Player) : Player * Map<string, Ma
         actions.Add($"{townName w p.Town}に着く")
     | None -> ()
     let here = p.Town
-    let rig () = currentRig w p
+    let rig () = currentRig w s.Date p
     let priceHere g =
         match cellOf (sCur ()) g here with
         | Some(c, st) -> Market.priceAt c st
@@ -788,7 +788,7 @@ let private actLive (w: World) (s: State) (p0: Player) : Player * Map<string, Ma
                 match memo.TryGetValue((pm, t)) with
                 | true, x -> x
                 | _ ->
-                    let x = Trip.shortestPathsBy pm w (travelState cur) rig t
+                    let x = Trip.shortestPathsBy pm w { travelState w cur with TrailClosed = Trip.closedOn w cur.Date rig } rig t
                     memo[(pm, t)] <- x
                     x
             // 町どうしの道は、鉄道を使う道と陸路だけの道のうち「旅費 ＋ 日数 × 待つ1日の費用」の小さい方
@@ -817,7 +817,7 @@ let private actLive (w: World) (s: State) (p0: Player) : Player * Map<string, Ma
             |> List.tryHead
         // 編成で行く（連れているか、ここに預けてあるとき）
         let rigHere = match p.Stored with None -> true | Some st -> st.Town = here
-        let ownRig = Rig.ofOutfit w p.Outfit
+        let ownRig = Trip.inSeason w s.Date (Rig.ofOutfit w p.Outfit)
         let current = if rigHere then bestPlan ownRig false p.Money else None
         // 編成の買い替え：どの編成にも替えられる（小さくするのも）。今の編成との差（足りない荷馬車と家畜を買い、余る物を売る）を
         // この町の市場で清算する。替えた後の一番良い道筋の1日あたりの見込みが一番高い編成を選ぶ。
@@ -855,7 +855,7 @@ let private actLive (w: World) (s: State) (p0: Player) : Player * Map<string, Ma
                                   if p.Money - net >= 0.0 then
                                       // 目減り：払った正味の代金のうち、替えた後の編成の売り値に残らない分
                                       let loss = max 0.0 (net - (partsValue next.Parts - valueNow))
-                                      match bestPlan (Rig.ofOutfit w next) false (p.Money - net) with
+                                      match bestPlan (Trip.inSeason w s.Date (Rig.ofOutfit w next)) false (p.Money - net) with
                                       | Some(_, vn) when vn > vc && (vn - vc) * paybackDays > loss -> yield next, deals, net, vn
                                       | _ -> ()
                               | None -> () ]
@@ -873,9 +873,9 @@ let private actLive (w: World) (s: State) (p0: Player) : Player * Map<string, Ma
                     actions.Add($"{next.Name}に替える（{detail}・正味 {money net}）")
                     true
                 | None -> false
-        let withRig = if upgraded then bestPlan (Rig.ofOutfit w p.Outfit) false p.Money else current
+        let withRig = if upgraded then bestPlan (Trip.inSeason w s.Date (Rig.ofOutfit w p.Outfit)) false p.Money else current
         // 編成を預けて鉄道だけで行く：預け賃は今預けている物か、ここで預けるときの値段
-        let storeCost = match p.Stored with Some st -> st.CostPerDay | None -> liveryCost w p.Outfit priceHere
+        let storeCost = match p.Stored with Some st -> st.CostPerDay | None -> liveryCost w s.Date p.Outfit priceHere
         let byRail = if feat.Storage then bestPlan (railRig w storeCost) true p.Money else None
         let useRail =
             match withRig, byRail with
@@ -912,7 +912,7 @@ let private actLive (w: World) (s: State) (p0: Player) : Player * Map<string, Ma
             let fetch =
                 match p.Stored with
                 | Some st when st.Town <> here ->
-                    Trip.shortestPathsBy Trip.RailOnly w (travelState cur) rig here
+                    Trip.shortestPathsBy Trip.RailOnly w (travelState w cur) rig here
                     |> Map.tryFind st.Town
                     |> Option.map (fun path -> Route.plan w lookup p.Money rig aboard [] [ here; st.Town ] [ path ])
                     |> Option.filter (fun pl -> pl.Feasible)

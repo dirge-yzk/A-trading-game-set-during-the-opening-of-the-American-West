@@ -498,7 +498,10 @@ let main argv =
         let flatW =
             { w with
                 Variation =
-                    { Seasons = { TrailFlow = List.replicate 12 1.0; Goods = [] }
+                    { Seasons =
+                        { TrailFlow = List.replicate 12 1.0
+                          Goods = []
+                          Travel = { TrailSpeed = Map.empty; Grazing = List.replicate 12 1.0; DryWater = List.replicate 12 1.0; Closures = [] } }
                       Shocks = [] } }
         let flat = Sim.run flatW Sim.Fog Sim.noFeatures 1 start "omaha" 300.0 days
         Directory.CreateDirectory outDir |> ignore
