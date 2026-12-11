@@ -493,6 +493,11 @@ let railRig (w: World) (costPerDay: float) : Rig =
       WaterLbPerDay = w.Player.WaterLbPerDay; WearCostPerMile = 0.0<usd/mi>; RailWeightLb = 0.0<lb>
       RailFarePerMile = rt.PassengerFarePerMile }
 
+/// 草の具合（0〜1、暦で決まる）と、草が戻る（0.5 以上）までの日数
+let private grazingOf (w: World) (d: DateOnly) = Market.monthly w.Variation.Seasons.Travel.Grazing d
+let private daysUntilGrassOf (w: World) (d: DateOnly) =
+    Seq.initInfinite id |> Seq.take 200 |> Seq.tryFind (fun k -> grazingOf w (d.AddDays k) >= 0.5) |> Option.defaultValue 200
+
 /// 今の編成（その日の季節で変えた物）
 let currentRig (w: World) (date: DateOnly) (p: Player) =
     match p.Stored with
@@ -780,6 +785,17 @@ let private actLive (w: World) (s: State) (p0: Player) : Player * Map<string, Ma
             aboard |> Map.toList |> List.sumBy (fun (g, q) -> match cellOf cur g here with Some(c, st) -> Trip.sellRevenue c st q | None -> 0.0)
         // 待つ日にも宿・食事・餌の代金がかかるので、旅はそれより損が小さければ出る価値がある
         let waitCostOf rig = townDayCost w rig priceHere
+        let grazing = grazingOf w
+        let daysUntilGrass = daysUntilGrassOf w
+        // 冬の宿営地（ボットの操作）：草の無い時期に着く道筋は、冬を越す費用（草が戻るまでの待つ費用）が足りるか、
+        // 着いた町で家畜を売れる（冬を越す費用に充てられる）ときだけ選ぶ
+        let winterOk (rig: Rig) (money: float) (waitCost: float) (pl: Route.RoutePlan) =
+            let arrive = s.Date.AddDays(int (ceil pl.Days))
+            if grazing arrive >= 0.5 then true
+            else
+                let dest = List.last pl.Stops
+                money + pl.Profit >= float (daysUntilGrass arrive) * waitCost
+                || rig.Draft |> List.forall (fun (id, _) -> (cellOf cur id dest).IsSome)
         // その編成と所持金での一番良い道筋と、その1日あたりの見込み。railOnly なら鉄道だけで行く（編成を預けたとき）
         let bestPlan (rig: Rig) (railOnly: bool) (money: float) =
             let waitCost = waitCostOf rig
@@ -809,7 +825,7 @@ let private actLive (w: World) (s: State) (p0: Player) : Player * Map<string, Ma
                 if Rig.isUsable rig then
                     Route.routesBy shortest usable score here 3 2 2
                     |> List.map (fun (stops, paths) -> Route.plan w lookup money rig aboard offers stops paths)
-                    |> List.filter (fun pl -> pl.Feasible && pl.Days > 0.0)
+                    |> List.filter (fun pl -> pl.Feasible && pl.Days > 0.0 && winterOk rig money waitCost pl)
                 else []
             plans
             |> List.map (fun pl -> pl, (pl.Profit - baseline) / pl.Days)
@@ -934,7 +950,35 @@ let private actLive (w: World) (s: State) (p0: Player) : Player * Map<string, Ma
                             sellAt { Stops = [ here ]; Paths = []; LegDays = []; Buys = Map.empty; Sells = sells; BuyEst = Map.empty; Days = 0.0; Fixed = 0.0
                                      Freight = 0.0; Revenue = 0.0; Cost = 0.0; Consigns = Map.empty; ConsignFee = 0.0; Profit = 0.0; Feasible = true } 0
                     sellAll keep
-                    stats (fun st -> { st with IdleDays = st.IdleDays + 1 })
+                    // 冬の備え（ボットの操作）：草が戻るまで待つ費用が所持金で足りなければ、家畜から順に編成を少しずつ売って費用に充てる。
+                    // 春に得な旅が見えれば、いつもの買い替えで買い直す
+                    let needDays = float (max 30 (daysUntilGrass s.Date))
+                    if p.Stored.IsNone then
+                        let order =
+                            p.Outfit.Parts |> Map.toList
+                            |> List.sortBy (fun (id, _) -> if (goodOf w id).Draft.IsSome then 0 else 1)
+                        let sold = Collections.Generic.List<string>()
+                        for id, _ in order do
+                            let mutable go = true
+                            while go do
+                                let n = Map.tryFind id p.Outfit.Parts |> Option.defaultValue 0
+                                let rigNow = Trip.inSeason w s.Date (Rig.ofOutfit w p.Outfit)
+                                if n = 0 || p.Money >= needDays * townDayCost w rigNow priceHere then go <- false
+                                else
+                                    match cellOf (sCur ()) id here with
+                                    | Some(c, st) ->
+                                        let v = Trip.sellRevenue c st 1.0
+                                        setStock id here (st + 1.0)
+                                        let parts = if n = 1 then p.Outfit.Parts.Remove id else p.Outfit.Parts.Add(id, n - 1)
+                                        let name = if p.Outfit.Id.EndsWith "-part" then p.Outfit.Name else p.Outfit.Name + "（一部を売った）"
+                                        p <- { p with Money = p.Money + v; Outfit = { Id = (if p.Outfit.Id.EndsWith "-part" then p.Outfit.Id else p.Outfit.Id + "-part"); Name = name; Parts = parts } }
+                                        sold.Add($"{(goodOf w id).Name} 1 を {money v}")
+                                    | None -> go <- false
+                        if sold.Count > 0 then
+                            actions.Add($"冬を越す費用（{int needDays} 日分）のために編成を売る：" + String.concat "・" sold)
+                    // 冬に待つのは当たり前なので、引退の判断（待つ日が続いたら）には数えない
+                    if grazing s.Date >= 0.5 then stats (fun st -> { st with IdleDays = st.IdleDays + 1 })
+                    let waitCost = waitCostOf (currentRig w s.Date p)
                     if feat.Retire && p.Stats.IdleDays >= 60 && p.Consign.IsEmpty then
                         // 引退：積荷を全て売り、資産で結末が決まる
                         sellAll Map.empty
