@@ -795,7 +795,8 @@ let private actLive (w: World) (s: State) (p0: Player) : Player * Map<string, Ma
             else
                 let dest = List.last pl.Stops
                 money + pl.Profit >= float (daysUntilGrass arrive) * waitCost
-                || rig.Draft |> List.forall (fun (id, _) -> (cellOf cur id dest).IsSome)
+                // 編成を預けて鉄道で行くとき（家畜を連れていない）は売れる物が無いので、費用が足りるときだけ
+                || (not rig.Draft.IsEmpty && rig.Draft |> List.forall (fun (id, _) -> (cellOf cur id dest).IsSome))
         // その編成と所持金での一番良い道筋と、その1日あたりの見込み。railOnly なら鉄道だけで行く（編成を預けたとき）
         let bestPlan (rig: Rig) (railOnly: bool) (money: float) =
             let waitCost = waitCostOf rig
