@@ -953,7 +953,7 @@ let private act (w: World) (s: State) (p0: Player) =
     if p0.Retired.IsSome then p0, s.Stocks, [] else actLive w s p0
 
 /// 1ターン（1日）進める。
-let step (w: World) (cache: Collections.Generic.Dictionary<Config, Analysis.ConfigResult>) (s: State) : State * Row =
+let stepWith (playerAction: World -> State -> Player -> Player * Map<string, Map<string, float>> * string list) (w: World) (cache: Collections.Generic.Dictionary<Config, Analysis.ConfigResult>) (s: State) : State * Row =
     let events = Collections.Generic.List<string>()
     let actions = Collections.Generic.List<string>()
     // 1. 史実の日付の出来事（鉄道以外）
@@ -973,7 +973,7 @@ let step (w: World) (cache: Collections.Generic.Dictionary<Config, Analysis.Conf
                 else go <- false
     // 2. 行商人
     let before = s.Player.Stats
-    let p, stocks, acts = act w s s.Player
+    let p, stocks, acts = playerAction w s s.Player
     actions.AddRange acts
     s <- { s with Player = p; Stocks = stocks }
     // 3. 町の在庫を1日進める（流れの記録は進める前の在庫で取る）
@@ -1046,6 +1046,8 @@ let step (w: World) (cache: Collections.Generic.Dictionary<Config, Analysis.Conf
         Date = s.Date.AddDays 1; Day = s.Day + 1
         History = List.truncate 90 (s.Stocks :: s.History)
         RailHistory = List.truncate 90 ((s.Config, s.Built) :: s.RailHistory) }, row
+
+let step w cache s = stepWith act w cache s
 
 /// seed：出来事の乱数の種（同じ種なら同じゲーム）
 let run (w: World) (knowledge: Knowledge) (features: Features) (seed: int) (date: DateOnly) (town: string) (moneyAtStart: float) (days: int) : Row list =
