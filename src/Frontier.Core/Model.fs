@@ -376,6 +376,10 @@ type LotSpec =
       BoomRange: Range
       /// 線路が近づいている町の値段は、今の段階の値段から終点の値段へ先回りする。[次の終点になる町の割合; その次の町の割合; …]
       Anticipation: float list
+      /// 町が育つ（または寂れる）出来事も先回りされる：出来事の史実の日付の PhaseLeadDays 日前から、
+      /// 次の段階の値段との差の PhaseAnticipation の割合まで、日数に比例して寄っていく
+      PhaseLeadDays: float
+      PhaseAnticipation: float
       Towns: LotTown list }
 
 type ArmyGood = { Good: string; Qty: Range }

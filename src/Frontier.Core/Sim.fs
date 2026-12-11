@@ -325,7 +325,9 @@ let observe (w: World) (s: State) (p: Player) : Player * string list =
                           if (goodOf w g).IsCargo then
                               match Map.tryFind o towns, cellOf s g o with
                               | Some st, Some(c, _) ->
-                                  let ratio = Market.priceAt c st / c.P0
+                                  // 「普通の値段」はその町の今の普段の値段（普段の在庫での値段）。基準の値段と比べると、
+                                  // 全部の町で上がった財（バッファローの毛皮など）がいつも「高い」になり、噂が何も伝えない
+                                  let ratio = Market.priceAt c st / Market.priceAt c c.Normal
                                   if abs (ratio - 1.0) >= nw.RumorMinShare then yield g, c, ratio
                               | _ -> () ]
                     |> List.sortByDescending (fun (g, _, ratio) -> abs (log ratio), g)
@@ -336,7 +338,7 @@ let observe (w: World) (s: State) (p: Player) : Player * string list =
                           let guess = if high then 1.0 + nw.RumorGuessShare else 1.0 - nw.RumorGuessShare
                           // 見込みの値段：基準の値段 × guess。ただし前に知っていた値段がもっと噂の向きにずれていれば、そちらを残す
                           // （「高い」と聞いても、前から基準の倍だった物を安いと思い直さない）。ボットの読み方で、ゲームの決まりではない
-                          let byRumor = c.Ref * guess ** (-1.0 / c.Eps)
+                          let byRumor = c.Normal * guess ** (-1.0 / c.Eps)
                           let est =
                               match Map.tryFind (o, g) known with
                               | Some k when high -> min k.Stock byRumor
@@ -591,7 +593,27 @@ let lotTarget (w: World) (s: State) (lt: LotTown) : float option =
     else
         let boom = Map.tryFind lt.Town s.LotBoom |> Option.defaultValue 1.0
         let done' = applied w s.Config |> List.map _.Id |> Set.ofList
-        let phase = lt.Phases |> List.filter (fun ph -> ph.After = "" || done'.Contains ph.After) |> List.tryLast |> Option.map _.Value
+        let spec = w.Investments.Lots
+        // 今の段階の値段。まだ起きていない段階は、史実の日付が近づくほど先回りして寄っていく（区画の値段は噂と期待で先に動いた）
+        let phase =
+            let reached = lt.Phases |> List.filter (fun ph -> ph.After = "" || done'.Contains ph.After)
+            match List.tryLast reached with
+            | None -> None
+            | Some cur ->
+                let eventDate id =
+                    w.Chains |> List.tryPick (fun ch -> ch.Events |> List.tryFind (fun e -> e.Id = id)) |> Option.map (fun e -> DateOnly.Parse e.Date)
+                let ahead = lt.Phases |> List.filter (fun ph -> ph.After <> "" && not (done'.Contains ph.After))
+                let _, v =
+                    ahead
+                    |> List.fold (fun (prev, acc) ph ->
+                        let share =
+                            match eventDate ph.After with
+                            | Some d ->
+                                let left = float (d.DayNumber - s.Date.DayNumber)
+                                spec.PhaseAnticipation * (max 0.0 (min 1.0 (1.0 - left / spec.PhaseLeadDays)))
+                            | None -> 0.0
+                        ph.Value, acc + (ph.Value - prev) * share) (cur.Value, cur.Value)
+                Some v
         match lt.Camp, phase with
         | Some v, _ when (campTowns w s.Config 0).Contains lt.Town -> Some(v * boom)
         // 線路が近づいている町は、終点の景気を当て込んで先に上がる（当て込みは強さの倍率を知らないので 1 倍で見る）
@@ -840,8 +862,29 @@ let buyNewspaper (w: World) (s: State) (p: Player) : Player * string =
                   if not r.Shock.Towns.IsEmpty then r.Shock.Towns
                   else w.Routes |> List.filter (fun x -> List.contains x.Id r.Shock.Routes) |> List.collect (fun x -> [ x.A; x.B ])
               let lag = places |> List.choose (fun t -> Map.tryFind t lags) |> function [] -> 7 | xs -> List.min xs
-              if r.Start.AddDays lag <= s.Date && s.Date < r.End.AddDays lag then yield $"「{r.Shock.Text}」" ]
-    let extra = railNews @ shockNews
+              if r.Start.AddDays lag <= s.Date && s.Date < r.End.AddDays lag then
+                  yield $"「{r.Shock.Text}」（{r.Start.Year} 年 {r.Start.Month} 月から続いている）" ]
+    // 済んだ出来事の報（鉄道の開通・町ができた・鉱山など）：出来事の場所から届くまでの日数だけ遅れて載り、30 日の間載る
+    let doneNews =
+        let placesOf (e: Event) =
+            e.Effects
+            |> List.collect (function
+                | FoundTown t -> [ t ]
+                | ScaleTarget(t, _, _) -> [ t ]
+                | OpenRail r -> w.Routes |> List.filter (fun x -> x.Id = r) |> List.collect (fun x -> [ x.A; x.B ])
+                | SetExternalPrice _ -> [])
+            |> List.append (Option.toList e.CampTown)
+        let hist = s.RailHistory
+        [ for ch in w.Chains do
+              for i, e in List.indexed ch.Events do
+                  let lag = placesOf e |> List.choose (fun t -> Map.tryFind t lags) |> function [] -> 7 | xs -> List.min xs
+                  let countAt k = hist |> List.tryItem (min k (hist.Length - 1)) |> Option.map (fun (c, _) -> Map.tryFind ch.Id c |> Option.defaultValue 0)
+                  match countAt lag, countAt (lag + 30) with
+                  | Some now, Some before when now > i && before <= i ->
+                      let isRail = e.Effects |> List.exists (function OpenRail _ -> true | _ -> false)
+                      yield $"「{ch.Name}：{e.Name}」" + (if isRail then "が開通" else "") + $"（{lag} 日前の報）"
+                  | _ -> () ]
+    let extra = railNews @ doneNews @ shockNews
     p, $"新聞を買う {money (float news.NewspaperPrice)}：{lags.Count - 1} 町の値段" + (if extra.IsEmpty then "" else "・" + String.concat "・" extra)
 
 /// 電信で値段を問い合わせる（電信局のある町どうし）：相手の町の前日の値段が入る。1通ずつ代金

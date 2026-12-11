@@ -93,6 +93,7 @@ let ``期限を過ぎた運送の荷は、着かなくても期限の次の日�
 [<Fact>]
 let ``町の土地：買うと資産は売りの値引きの分だけ減り、持てる数には上限がある`` () =
     let g, _ = play []
+    g.State <- { g.State with Player = { g.State.Player with Money = 1e4 } }
     let w0 = Sim.netWorth g.World g.State g.State.Player
     let o = Game.buyLot g 1
     Assert.True(o.Changed, o.Text)
@@ -140,3 +141,63 @@ let ``軍の納入契約：結ぶと保証金を預け、納め切ると代金�
     Assert.True(o.Changed, o.Text)
     Assert.Empty(g.State.Player.Army)
     Assert.Equal(m0 + l.Qty * l.Price, g.State.Player.Money, 6)
+
+let private signFirstLetting () =
+    let g, _ = play []
+    g.State <- { g.State with Player = { g.State.Player with Money = 1e5 } }
+    let mutable lettings = []
+    while lettings.IsEmpty do
+        Game.wait g 1 |> ignore
+        lettings <- Sim.armyLettings g.World g.State
+    let l = lettings.Head
+    Assert.True((Game.sign g l.Id).Changed)
+    g, l
+
+[<Fact>]
+let ``軍の納入契約：表示で揃って見える端数の差（食べて減った分など）は納め終えたとみなす`` () =
+    let g, l = signFirstLetting ()
+    let m0 = g.State.Player.Money
+    let p = g.State.Player
+    g.State <- { g.State with Player = { Sim.putCargo p l.Good (l.Qty - 0.0013) 0.0 with Town = l.Post.Town } }
+    let o = Game.supply g l.Id None
+    Assert.True(o.Changed, o.Text)
+    Assert.Contains("契約を果たした", o.Text)
+    Assert.Empty(g.State.Player.Army)
+    Assert.Equal(m0 + (l.Qty - 0.0013) * l.Price + l.Bond, g.State.Player.Money, 6)
+
+[<Fact>]
+let ``軍の納入契約：待っている間に期限が過ぎると、没収の知らせが出る`` () =
+    let g, l = signFirstLetting ()
+    let days = l.DueDay - g.State.Day + 2
+    let o = Game.wait g days
+    Assert.Empty(g.State.Player.Army)
+    Assert.Contains("没収", o.Text)
+
+[<Fact>]
+let ``着いた日の表示は status の日付と同じ`` () =
+    let g, outs =
+        play [ (fun g -> Game.buy g "grain" 3.0); (fun g -> Game.buy g "flour" 0.2); (fun g -> Game.buy g "bacon" 0.1)
+               (fun g -> Game.buy g "groceries" 0.04); (fun g -> Game.buy g "salt" 0.01); (fun g -> Game.go g "fort_kearny" "any") ]
+    let go = List.last outs
+    let today = g.State.Date.ToString("yyyy-MM-dd")
+    let arrive = go.Text.Split('\n') |> Array.find (fun l -> l.Contains "に着く")
+    Assert.StartsWith(today, arrive)
+
+[<Fact>]
+let ``ゲームが自然に終わったときは「引退した」と出さない`` () =
+    let g, _ = play []
+    g.State <- { g.State with Player = { g.State.Player with Money = 1e6 } }
+    while not (Game.isOver g) do Game.wait g 365 |> ignore
+    let st = (Game.status g).Text
+    Assert.Contains("1871 年が終わった", st)
+    Assert.DoesNotContain("引退した", st)
+
+[<Fact>]
+let ``町の土地：町が育つ出来事は先回りされる（デンバー・パシフィックの前にデンバーの区画が上がる）`` () =
+    let w = w ()
+    let g, _ = Game.newGame w 1 300.0
+    let mutable s = g.State
+    while s.Date < System.DateOnly(1870, 5, 1) do s <- fst (Sim.step w g.Cache s)
+    // 出来事（1870-06-24）の前。先回りが無ければ寂れた値段（220）のまま
+    let v = s.LotValue["denver"]
+    Assert.True(v > 400.0, $"{v}")

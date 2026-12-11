@@ -96,7 +96,7 @@ let validate (w: World) : string list =
           if not (exts.Contains b.HideMarket) then yield $"バッファローの地域 {b.Id} の皮の市場が無い"
           if b.MinShare <= 0.0 then yield $"バッファローの地域 {b.Id} の下限の割合が正でない"
       let lots = w.Investments.Lots
-      if lots.MaxPerTown < 1 || lots.SellDiscount < 0.0 || lots.SellDiscount >= 1.0 || lots.AdjustDays < 1.0 || lots.BoomRange.Min <= 0.0 || lots.BoomRange.Max < lots.BoomRange.Min || lots.Anticipation |> List.exists (fun x -> x < 0.0 || x > 1.0) then
+      if lots.MaxPerTown < 1 || lots.SellDiscount < 0.0 || lots.SellDiscount >= 1.0 || lots.AdjustDays < 1.0 || lots.BoomRange.Min <= 0.0 || lots.BoomRange.Max < lots.BoomRange.Min || lots.Anticipation |> List.exists (fun x -> x < 0.0 || x > 1.0) || lots.PhaseLeadDays < 1.0 || lots.PhaseAnticipation < 0.0 || lots.PhaseAnticipation > 1.0 then
           yield "町の土地の決まりが不正"
       for lt in lots.Towns do
           if not (towns.Contains lt.Town) then yield $"土地の町 {lt.Town} が無い"
