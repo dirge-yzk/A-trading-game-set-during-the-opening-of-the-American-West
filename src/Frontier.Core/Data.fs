@@ -95,6 +95,26 @@ let validate (w: World) : string list =
           if not (goods.Contains b.RobeGood) then yield $"バッファローの地域 {b.Id} の毛皮の財が無い"
           if not (exts.Contains b.HideMarket) then yield $"バッファローの地域 {b.Id} の皮の市場が無い"
           if b.MinShare <= 0.0 then yield $"バッファローの地域 {b.Id} の下限の割合が正でない"
+      let lots = w.Investments.Lots
+      if lots.MaxPerTown < 1 || lots.SellDiscount < 0.0 || lots.SellDiscount >= 1.0 || lots.AdjustDays < 1.0 || lots.BoomRange.Min <= 0.0 || lots.BoomRange.Max < lots.BoomRange.Min || lots.Anticipation |> List.exists (fun x -> x < 0.0 || x > 1.0) then
+          yield "町の土地の決まりが不正"
+      for lt in lots.Towns do
+          if not (towns.Contains lt.Town) then yield $"土地の町 {lt.Town} が無い"
+          if lt.Phases.IsEmpty then yield $"土地の町 {lt.Town} に値段の段階が無い"
+          for ph in lt.Phases do
+              if ph.After <> "" && not (events.Contains ph.After) then yield $"土地の町 {lt.Town} の段階が未知の出来事 {ph.After} を指す"
+              if ph.Value <= 0.0 then yield $"土地の町 {lt.Town} の値段が正でない"
+      let army = w.Investments.Army
+      if not (towns.Contains army.HqTown) then yield $"軍の本部の町 {army.HqTown} が無い"
+      if army.LetEveryDays < 1 || army.OpenDays < 1 || army.OpenDays > 80 || army.BondShare < 0.0 || army.DeadlineDays.Min < 1.0 || army.PriceFactor.Min <= 0.0 then
+          yield "軍の納入契約の決まりが不正"
+      for post in army.Posts do
+          if not (towns.Contains post.Town) then yield $"駐屯地の町 {post.Town} が無い"
+          for r in post.Requires do
+              if not (events.Contains r) then yield $"駐屯地 {post.Town} が未知の出来事 {r} を指す"
+          for ag in post.Goods do
+              if not (goods.Contains ag.Good) then yield $"駐屯地 {post.Town} が未知の財 {ag.Good} を指す"
+              if ag.Qty.Min <= 0.0 || ag.Qty.Max < ag.Qty.Min then yield $"駐屯地 {post.Town} の {ag.Good} の量が不正"
       for ct in w.Contracts do
           if not (towns.Contains ct.Town) then yield $"契約 {ct.Id} の町 {ct.Town} が無い"
           if not (goods.Contains ct.Good) then yield $"契約 {ct.Id} の財 {ct.Good} が無い"
@@ -211,6 +231,7 @@ let load (dir: string) : World =
           Buffalo = read dir "buffalo.json"
           Player = read dir "player.json"
           Contracts = read dir "contracts.json"
+          Investments = read dir "investments.json"
           Services = read dir "services.json"
           Variation = read dir "variations.json" }
     match validate w with

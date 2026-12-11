@@ -25,11 +25,12 @@ let private inv = Globalization.CultureInfo.InvariantCulture
 let private num (x: float) = x.ToString((if abs x < 0.1 then "0.####" else "0.##"), inv)
 let private lb (x: float) = x.ToString("0", inv) + " lb"
 let private ds (d: DateOnly) = d.ToString("yyyy-MM-dd", inv)
+let private dayDate (day: int) = startDate.AddDays day
 
 /// 新しいゲーム：1865-07-01 にオマハから、霧の中で、全ての仕組みあり。出来事の時期と強さは種で決まる
 let newGame (w: World) (seed: int) (moneyAtStart: float) : Session * string list =
     let cache = Collections.Generic.Dictionary<Config.Config, Analysis.ConfigResult>(HashIdentity.Structural)
-    let s0 = { Sim.start w cache startDate "omaha" moneyAtStart with Knowledge = Fog; Features = allFeatures; Shocks = drawShocks w seed }
+    let s0 = withSeed w seed { Sim.start w cache startDate "omaha" moneyAtStart with Knowledge = Fog; Features = allFeatures }
     let p, heard = observe w s0 s0.Player
     { World = w; Cache = cache; State = { s0 with Player = p } }, heard
 
@@ -118,7 +119,7 @@ let status (g: Session) : Outcome =
     match p.Trip with
     | Some(leg, left) -> line $"旅の途中：{townName w leg.From} → {townName w leg.To}（あと {left} 日）"
     | None -> line $"いる所：{townName w p.Town}（{p.Town}）"
-    line $"所持金：{money p.Money}　資産（所持金＋積荷と編成をここで売った額）：{money (netWorth w s p)}"
+    line $"所持金：{money p.Money}　資産（所持金＋積荷と編成をここで売った額＋土地を売った手取り＋軍の保証金）：{money (netWorth w s p)}"
     let rig = rigNow g
     match p.Stored with
     | Some st -> line $"編成：{p.Outfit.Name} を {townName w st.Town} に預けている（今日の預け賃 {money (storedCostOn w s.Date st)}・冬は干し草の分が増える）。今は人と積荷だけで鉄道に乗る（貨車1両 {lb (float rig.CapacityLb)} まで）"
@@ -135,6 +136,10 @@ let status (g: Session) : Outcome =
     for KeyValue(id, c) in p.Cargo do
         let gd = goodOf w id
         line $"  {gd.Name}（{id}）{num c.Qty} {gd.Unit}・{lb (c.Qty * float gd.WeightLb)}・仕入れの平均 {money (if c.Qty > 0.0 then c.Cost / c.Qty else 0.0)}"
+    if not p.Lots.IsEmpty then
+        line ("町の土地：" + (p.Lots |> Map.toList |> List.map (fun (t, h) -> $"{townName w t} {h.Count} 区画") |> String.concat "・") + "（lots で値段）")
+    for c in p.Army do
+        line $"軍の契約 {c.Id}：{townName w c.Town}へ {(goodOf w c.Good).Name} {num c.Delivered}/{num c.Qty}・期限 {ds (dayDate c.DueDay)}・保証金 {money c.Bond}"
     for c in p.Consign do
         line $"  運送の荷：{(goodOf w c.Good).Name} {num c.Qty}（{lb c.Lb}）を {townName w c.To} へ・期限 {ds (startDate.AddDays(c.DueDay))}・届けたときの残りの報酬 {money c.FeeLeft}"
     if p.Trip.IsNone then
@@ -146,6 +151,9 @@ let status (g: Session) : Outcome =
                 let kind = if gd.IsCargo then "" else "（編成の部品）"
                 line $"  {gd.Name}（{gd.Id}）{kind}：{money pr} / {gd.Unit}・{num (float gd.WeightLb)} lb"
             | None -> ()
+        match Map.tryFind p.Town s.LotValue with
+        | Some v -> line $"  町の土地：1区画 {money v}（lots で詳しく）"
+        | None -> ()
         let news = w.Services.News
         let svc =
             [ if List.contains p.Town news.NewspaperTowns then yield $"新聞あり（{money (float news.NewspaperPrice)}）"
@@ -495,6 +503,7 @@ let retire (g: Session) : Outcome =
     | None ->
         let w, s, p = g.World, g.State, g.State.Player
         if not p.Consign.IsEmpty then fail "運送の荷を届けてから"
+        elif not p.Army.IsEmpty then fail "軍の契約を果たしてから（保証金が預けたまま）"
         else
             let sb = StringBuilder()
             for KeyValue(id, _) in p.Cargo do
@@ -507,6 +516,146 @@ let retire (g: Session) : Outcome =
             g.State <- { g.State with Player = { p with Retired = Some(e, worth) } }
             sb.AppendLine $"引退した：資産 {money worth}・結末「{e.Name}」{e.Text}" |> ignore
             ok sb
+
+// ───────── お金の使い道：町の土地と軍の納入契約 ─────────
+
+let private lotSpecOf (g: Session) town = g.World.Investments.Lots.Towns |> List.tryFind (fun lt -> lt.Town = town)
+
+/// 町の土地：この町の区画の値段と、持っている区画
+let lots (g: Session) : Outcome =
+    let w, s, p = g.World, g.State, g.State.Player
+    let sb = StringBuilder()
+    let line (x: string) = sb.AppendLine x |> ignore
+    let spec = w.Investments.Lots
+    line $"■ 町の土地（区画）。買うときは今の値段、売るときは {num (spec.SellDiscount * 100.0)}%% 引き（周旋屋の手数料と、急いで売る分）。1つの町で {spec.MaxPerTown} 区画まで"
+    line "  値段は町の景気で動く：鉄道の線路の終点（工事の野営地）になると上がり、終点が先へ移ると下がる。町が育つ出来事（鉄道の乗り換え・支線）で上がる。"
+    line "  変わり目のあと、値段は1か月ほどかけて新しい水準へ寄っていく。"
+    match p.Trip, Map.tryFind p.Town s.LotValue with
+    | None, Some v -> line $"{townName w p.Town}：1区画 {money v}（売れば {money (v * (1.0 - spec.SellDiscount))}）。buylot [数] で買う・selllot [数] で売る"
+    | None, None ->
+        if (lotSpecOf g p.Town).IsSome then line $"{townName w p.Town}：まだ区画の売り出しが無い（町ができていない）"
+        else line $"{townName w p.Town}：区画の売り買いは無い（砦や鉱山の町など）"
+    | Some _, _ -> ()
+    if p.Lots.IsEmpty then line "持っている区画は無い"
+    else
+        line "持っている区画（値段は代理人の手紙で分かる今の値段）："
+        for KeyValue(t, h) in p.Lots do
+            let v = Map.tryFind t s.LotValue |> Option.defaultValue 0.0
+            line $"  {townName w t}（{t}）{h.Count} 区画・買った代金 {money h.Cost}・今の値段 1区画 {money v}・売れば合わせて {money (float h.Count * v * (1.0 - spec.SellDiscount))}"
+    let others = w.Investments.Lots.Towns |> List.map _.Town |> List.filter (fun t -> t <> p.Town) |> List.map (fun t -> $"{townName w t}（{t}）")
+    line ("区画を売り買いできる町：" + String.concat "・" others + "（その町にいるときだけ売り買いできる）")
+    info sb
+
+let buyLot (g: Session) (n: int) : Outcome =
+    match inTown g with
+    | Some m -> fail m
+    | None ->
+        let w, s, p = g.World, g.State, g.State.Player
+        match Map.tryFind p.Town s.LotValue with
+        | None -> fail $"{townName w p.Town}では区画を売っていない（lots で一覧）"
+        | Some v ->
+            let have = Map.tryFind p.Town p.Lots |> Option.defaultValue { Count = 0; Cost = 0.0 }
+            let maxN = w.Investments.Lots.MaxPerTown
+            if n < 1 then fail "数は 1 以上"
+            elif have.Count + n > maxN then fail $"1つの町で {maxN} 区画まで（今 {have.Count} 区画）"
+            elif float n * v > p.Money + 1e-9 then fail $"代金 {money (float n * v)} が所持金 {money p.Money} より多い"
+            else
+                let cost = float n * v
+                g.State <- { s with Player = { p with Money = p.Money - cost; Lots = p.Lots.Add(p.Town, { Count = have.Count + n; Cost = have.Cost + cost }) } }
+                let sb = StringBuilder()
+                sb.AppendLine $"{townName w p.Town}の区画を {n} 買った（1区画 {money v}・合わせて {money cost}）。持っている区画 {have.Count + n}。所持金 {money (p.Money - cost)}" |> ignore
+                ok sb
+
+let sellLot (g: Session) (n: int option) : Outcome =
+    match inTown g with
+    | Some m -> fail m
+    | None ->
+        let w, s, p = g.World, g.State, g.State.Player
+        match Map.tryFind p.Town p.Lots, lotSalePrice w s p.Town with
+        | None, _ -> fail $"{townName w p.Town}の区画は持っていない"
+        | _, None -> fail $"{townName w p.Town}では区画を売れない"
+        | Some h, Some per ->
+            let n = defaultArg n h.Count
+            if n < 1 || n > h.Count then fail $"売れるのは 1〜{h.Count} 区画"
+            else
+                let got = float n * per
+                let basis = h.Cost * float n / float h.Count
+                let lots = if n = h.Count then p.Lots.Remove p.Town else p.Lots.Add(p.Town, { Count = h.Count - n; Cost = h.Cost - basis })
+                g.State <- { s with Player = { p with Money = p.Money + got; Lots = lots } }
+                let sb = StringBuilder()
+                sb.AppendLine $"{townName w p.Town}の区画を {n} 売った（1区画 {money per}・合わせて {money got}・買った代金との差 {money (got - basis)}）。所持金 {money (p.Money + got)}" |> ignore
+                ok sb
+
+/// 軍の納入契約：今の入札と、結んでいる契約
+let army (g: Session) : Outcome =
+    let w, s, p = g.World, g.State, g.State.Player
+    let a = w.Investments.Army
+    let sb = StringBuilder()
+    let line (x: string) = sb.AppendLine x |> ignore
+    line $"■ 軍の納入契約（プラット管区）。駐屯地へ決まった量の物を期限までに納める。結ぶときに保証金（契約の額の {num (a.BondShare * 100.0)}%%）を預ける。"
+    line "  納めるたびにその分の代金を受け取り、全て納めたら保証金が返る。期限までに納め切れなければ保証金は没収（納めた分の代金はそのまま）。"
+    line $"  結べるのは、その駐屯地の町か、本部の{townName w a.HqTown}（{a.HqTown}）。納めるのは駐屯地の町で（supply）。"
+    let open' = armyLettings w s |> List.filter (fun l -> l.DueDay < (endDate.DayNumber - startDate.DayNumber) && not (p.ArmySigned.Contains l.Id))
+    if open'.IsEmpty then line "今、出ている入札は無い（入札は駐屯地ごとに 3 か月おき）"
+    else
+        line "今の入札："
+        for l in open' do
+            let gd = goodOf w l.Good
+            line $"  {l.Id}：{l.Post.Name}へ {gd.Name}（{l.Good}）{num l.Qty} {gd.Unit}（{lb (l.Qty * float gd.WeightLb)}）・1単位 {money l.Price}・契約の額 {money (l.Qty * l.Price)}・保証金 {money l.Bond}・納める期限 {ds (dayDate l.DueDay)}・結べるのは {ds (dayDate l.OpenUntil)} まで"
+        line ("sign <入札> で結ぶ（例 sign " + open'.Head.Id + "）。")
+    if not p.Army.IsEmpty then
+        line "結んでいる契約："
+        for c in p.Army do
+            let gd = goodOf w c.Good
+            line $"  {c.Id}：{townName w c.Town}（{c.Town}）へ {gd.Name} {num c.Delivered}/{num c.Qty} 納めた・1単位 {money c.Price}・保証金 {money c.Bond}・期限 {ds (dayDate c.DueDay)}"
+    info sb
+
+let sign (g: Session) (id: string) : Outcome =
+    match inTown g with
+    | Some m -> fail m
+    | None ->
+        let w, s, p = g.World, g.State, g.State.Player
+        let a = w.Investments.Army
+        match armyLettings w s |> List.tryFind (fun l -> l.Id = id) with
+        | None -> fail $"入札 {id} は今は無い（army で一覧）"
+        | Some _ when p.ArmySigned.Contains id -> fail "その入札はもう結んだ"
+        | Some l when l.DueDay >= endDate.DayNumber - startDate.DayNumber -> fail "その入札の期限はゲームの終わりより後"
+        | Some l when p.Town <> l.Post.Town && p.Town <> a.HqTown -> fail $"結べるのは {townName w l.Post.Town} か {townName w a.HqTown}"
+        | Some l when l.Bond > p.Money + 1e-9 -> fail $"保証金 {money l.Bond} が所持金 {money p.Money} より多い"
+        | Some l ->
+            let c = { Id = l.Id; Town = l.Post.Town; Good = l.Good; Qty = l.Qty; Delivered = 0.0; Price = l.Price; Bond = l.Bond; DueDay = l.DueDay }
+            g.State <- { s with Player = { p with Money = p.Money - l.Bond; Army = p.Army @ [ c ]; ArmySigned = p.ArmySigned.Add l.Id } }
+            let gd = goodOf w l.Good
+            let sb = StringBuilder()
+            sb.AppendLine $"契約を結んだ：{l.Post.Name}へ {gd.Name} {num l.Qty} {gd.Unit} を {ds (dayDate l.DueDay)} までに・1単位 {money l.Price}。保証金 {money l.Bond} を預けた。所持金 {money (p.Money - l.Bond)}" |> ignore
+            ok sb
+
+let supply (g: Session) (id: string) (qty: float option) : Outcome =
+    match inTown g with
+    | Some m -> fail m
+    | None ->
+        let w, s, p = g.World, g.State, g.State.Player
+        match p.Army |> List.tryFind (fun c -> c.Id = id) with
+        | None -> fail $"契約 {id} は結んでいない（army で一覧）"
+        | Some c when c.Town <> p.Town -> fail $"納めるのは {townName w c.Town}"
+        | Some c ->
+            let have = Map.tryFind c.Good p.Cargo |> Option.map _.Qty |> Option.defaultValue 0.0
+            let left = c.Qty - c.Delivered
+            let q = min left (min have (defaultArg qty left))
+            if q <= 1e-9 then fail $"積荷に {(goodOf w c.Good).Name} が無い"
+            else
+                let p, q, basis = takeCargo p c.Good q
+                let pay = q * c.Price
+                let delivered = c.Delivered + q
+                let finished = delivered >= c.Qty - 1e-6
+                let army' = if finished then p.Army |> List.filter (fun x -> x.Id <> id) else p.Army |> List.map (fun x -> if x.Id = id then { x with Delivered = delivered } else x)
+                let money' = p.Money + pay + (if finished then c.Bond else 0.0)
+                g.State <- { s with Player = { p with Money = money'; Army = army'; Stats = { p.Stats with HauledLb = p.Stats.HauledLb + q * float (goodOf w c.Good).WeightLb } } }
+                let sb = StringBuilder()
+                sb.AppendLine $"{(goodOf w c.Good).Name} {num q} を納めた：代金 {money pay}（仕入れ {money basis}）・{num delivered}/{num c.Qty}" |> ignore
+                if finished then sb.AppendLine $"契約を果たした。保証金 {money c.Bond} が返った" |> ignore
+                sb.AppendLine $"所持金 {money money'}" |> ignore
+                ok sb
 
 // ───────── 日を使う ─────────
 
@@ -608,6 +757,8 @@ let help () =
   offers / accept <行き先/財> [量]  運送の依頼を見る・引き受ける（例 accept denver/flour 20）
   outfits / outfit <id>  編成の一覧・替える
   store / retrieve       編成を町に預けて人と積荷だけ鉄道で動く・受け取る
+  lots / buylot [数] / selllot [数]  町の土地（区画）を見る・買う・売る
+  army / sign <入札> / supply <契約> [量]  軍の納入契約を見る・結ぶ・納める
   retire                 引退する（資産で結末が決まる）
   help                   この一覧
 財と町は Id（例 flour、denver）か名前で書く。"""

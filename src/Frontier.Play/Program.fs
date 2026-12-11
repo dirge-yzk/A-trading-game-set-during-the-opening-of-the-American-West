@@ -26,6 +26,8 @@ let intro (money: float) =
 - 鉄道がオマハから西へ延びていく。通った区間は汽車で速く行ける（編成ごと乗る運賃がかかる）。新しい町もできる。
 - 史実の出来事（襲撃・雪・バッタなど）が値段や道に効く。いつ・どれだけかはゲームごとに違う。
 - 運送の依頼を引き受けたり、編成を預けて人と積荷だけ汽車で動いたりもできる。
+- お金の使い道：鉄道の町の土地（区画）を買って値上がりを待つ（終点が来ると上がり、去ると下がる）。
+  軍の砦へ物を納める契約を、保証金を預けて請け負う（期限に遅れると保証金を失う）。土地と保証金も資産に数える。
 """
 
 [<EntryPoint>]
@@ -78,6 +80,24 @@ let main argv =
             | [ "outfit"; id ] -> Game.changeOutfit g id
             | [ "store" ] -> Game.store g
             | [ "retrieve" ] -> Game.retrieve g
+            | [ "lots" ] -> Game.lots g
+            | [ "buylot" ] -> Game.buyLot g 1
+            | [ "buylot"; n ] ->
+                match Int32.TryParse n with
+                | true, n -> Game.buyLot g n
+                | _ -> fail "数は整数で"
+            | [ "selllot" ] -> Game.sellLot g None
+            | [ "selllot"; n ] ->
+                match Int32.TryParse n with
+                | true, n -> Game.sellLot g (Some n)
+                | _ -> fail "数は整数で"
+            | [ "army" ] -> Game.army g
+            | [ "sign"; id ] -> Game.sign g id
+            | [ "supply"; id ] -> Game.supply g id None
+            | [ "supply"; id; q ] ->
+                match num q with
+                | true, q -> Game.supply g id (Some q)
+                | _ -> fail "量は数で"
             | [ "retire" ] -> Game.retire g
             | [ "help" ] -> { Game.Text = Game.help (); Game.Changed = false }
             | _ -> fail ("分からない操作：" + String.concat " " words + "（help で一覧）")

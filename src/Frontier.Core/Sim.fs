@@ -71,6 +71,23 @@ type Stored =
       /// 草が無い日に足される預け賃（干し草の分。草の無さ 0〜1 を掛ける。預けた日のその町の値段で決める）
       WinterExtraPerDay: float }
 
+/// 持っている町の土地（区画の数と、買った代金の合計）
+type LotHolding = { Count: int; Cost: float }
+
+/// 結んだ軍の納入契約
+type ArmyContract =
+    { Id: string
+      /// 納める町（駐屯地の近くの町）
+      Town: string
+      Good: string
+      Qty: float
+      Delivered: float
+      /// 1単位の値段
+      Price: float
+      /// 預けた保証金（全て納めたら返る。期限に遅れたら没収）
+      Bond: float
+      DueDay: int }
+
 /// 結末の記録のための数え上げ
 type Stats =
     { /// 運んだ重さ（仕入れた物と運送の荷。食料は除く）
@@ -117,7 +134,13 @@ type Player =
       Stored: Stored option
       Stats: Stats
       /// 引退したなら（結末, 資産）
-      Retired: (Ending * float) option }
+      Retired: (Ending * float) option
+      /// 町 → 持っている区画
+      Lots: Map<string, LotHolding>
+      /// 結んでいる軍の納入契約
+      Army: ArmyContract list
+      /// 結んだことのある入札（同じ入札は1度だけ）
+      ArmySigned: Set<string> }
 
 type FlowLog = { From: string; To: string; Good: string; Quantity: float }
 
@@ -170,7 +193,13 @@ type State =
       RailHistory: (Config * Map<string, float>) list
       Features: Features
       /// このゲームの出来事（始まる日・終わる日・強さは乱数で決めた物）
-      Shocks: ShockRun list }
+      Shocks: ShockRun list
+      /// このゲームの種（軍の入札の中身を決める）
+      Seed: int
+      /// 町の土地の1区画の値段（町ができてから）
+      LotValue: Map<string, float>
+      /// 町の終点の景気の強さ（種で決めた倍率）
+      LotBoom: Map<string, float> }
 
 /// 1つのゲームで起きる出来事：史実の出来事に、始まり・長さ・強さの乱数を当てた物。
 and ShockRun =
@@ -381,12 +410,16 @@ let start (w: World) (cache: Collections.Generic.Dictionary<Config, Analysis.Con
           Built = Map.empty
           Player =
             { Money = moneyAtStart; Town = town; Outfit = w.Player.Outfits.Head; Cargo = Map.empty; Trip = None; Route = None; Known = Map.empty
-              Consign = []; Taken = Map.empty; Stored = None; Stats = { emptyStats with Visited = Set.singleton town }; Retired = None }
+              Consign = []; Taken = Map.empty; Stored = None; Stats = { emptyStats with Visited = Set.singleton town }; Retired = None
+              Lots = Map.empty; Army = []; ArmySigned = Set.empty }
           Knowledge = Omniscient
           History = []
           RailHistory = []
           Features = allFeatures
-          Shocks = [] }
+          Shocks = []
+          Seed = 0
+          LotValue = Map.empty
+          LotBoom = Map.empty }
     let s = withConfig w cache c empty
     let steady =
         s.Result.Goods
@@ -520,7 +553,164 @@ let currentRig (w: World) (date: DateOnly) (p: Player) =
     | Some st -> railRig w (storedCostOn w date st)
     | None -> Trip.inSeason w date (Rig.ofOutfit w p.Outfit)
 
-/// 資産：所持金＋積荷を今の町で売った額（市場が無ければ基準価格）＋編成を預け先か今の町で売った額。
+// ───────── お金の使い道：町の土地と軍の納入契約（data/investments.json） ─────────
+
+/// 種と番号から決まる 0〜1 の数（乱数の代わり。同じ種なら同じ数）
+let unitHash (seed: int) (a: int) (b: int) (c: int) =
+    let mutable x = uint64 (uint32 seed) * 0x9E3779B97F4A7C15UL ^^^ uint64 (uint32 a) * 0xBF58476D1CE4E5B9UL
+    x <- x ^^^ uint64 (uint32 b) * 0x94D049BB133111EBUL ^^^ uint64 (uint32 c) * 0xD6E8FEB86659FD93UL
+    x <- (x ^^^ (x >>> 30)) * 0xBF58476D1CE4E5B9UL
+    x <- (x ^^^ (x >>> 27)) * 0x94D049BB133111EBUL
+    x <- x ^^^ (x >>> 31)
+    float (x >>> 11) / float (1UL <<< 53)
+
+/// 町ごとの終点の景気の強さ（種で決める）
+let drawLotBoom (w: World) (seed: int) : Map<string, float> =
+    let r = w.Investments.Lots.BoomRange
+    w.Investments.Lots.Towns
+    |> List.mapi (fun i lt -> lt.Town, r.Min + (r.Max - r.Min) * unitHash seed 101 i 0)
+    |> Map.ofList
+
+/// 鉄道の工事の野営地（線路の終点）になっている町（ahead = 0）と、次に終点になる町（ahead = 1：今の区間の先の町）
+let campTowns (w: World) (c: Config) (ahead: int) : Set<string> =
+    w.Chains
+    |> List.choose (fun ch ->
+        match ch.Rail with
+        | Some _ ->
+            let n = (Map.tryFind ch.Id c |> Option.defaultValue 0) + ahead
+            if n < ch.Events.Length then ch.Events[n].CampTown else None
+        | None -> None)
+    |> Set.ofList
+
+/// その町の区画の値段が寄っていく先（町が無ければ None）
+let lotTarget (w: World) (s: State) (lt: LotTown) : float option =
+    if not (s.Result.State.Towns.Contains lt.Town) then None
+    else
+        let boom = Map.tryFind lt.Town s.LotBoom |> Option.defaultValue 1.0
+        let done' = applied w s.Config |> List.map _.Id |> Set.ofList
+        let phase = lt.Phases |> List.filter (fun ph -> ph.After = "" || done'.Contains ph.After) |> List.tryLast |> Option.map _.Value
+        match lt.Camp, phase with
+        | Some v, _ when (campTowns w s.Config 0).Contains lt.Town -> Some(v * boom)
+        // 線路が近づいている町は、終点の景気を当て込んで先に上がる（当て込みは強さの倍率を知らないので 1 倍で見る）
+        | Some v, Some ph ->
+            let share =
+                w.Investments.Lots.Anticipation
+                |> List.indexed
+                |> List.tryFind (fun (i, _) -> (campTowns w s.Config (i + 1)).Contains lt.Town)
+                |> Option.map snd
+                |> Option.defaultValue 0.0
+            Some(ph + (max ph v - ph) * share)
+        | _, ph -> ph
+
+/// 区画の値段を1日進める（町ができた日は、その時の値段から始める）
+let stepLots (w: World) (s: State) : Map<string, float> =
+    let k = 1.0 / w.Investments.Lots.AdjustDays
+    w.Investments.Lots.Towns
+    |> List.choose (fun lt ->
+        lotTarget w s lt
+        |> Option.map (fun target ->
+            match Map.tryFind lt.Town s.LotValue with
+            | Some v -> lt.Town, v + (target - v) * k
+            | None -> lt.Town, target))
+    |> Map.ofList
+
+/// 種を決める：出来事の時期と強さ・終点の景気・軍の入札
+let withSeed (w: World) (seed: int) (s: State) : State =
+    let s = { s with Shocks = drawShocks w seed; Seed = seed; LotBoom = drawLotBoom w seed; LotValue = Map.empty }
+    { s with LotValue = stepLots w s }
+
+/// 区画を売ったときの1区画の手取り
+let lotSalePrice (w: World) (s: State) (town: string) =
+    Map.tryFind town s.LotValue |> Option.map (fun v -> v * (1.0 - w.Investments.Lots.SellDiscount))
+
+/// 陸路の道のり（マイル）：origin から各町まで（町ができる前の道も含む。地理の距離）
+let trailMilesFrom (w: World) (origin: string) : Map<string, float> =
+    let edges =
+        [ for r in w.Routes do
+              match r.Trail with
+              | Some l ->
+                  yield r.A, (r.B, float l.Miles)
+                  yield r.B, (r.A, float l.Miles)
+              | None -> () ]
+        |> List.groupBy fst |> List.map (fun (a, xs) -> a, List.map snd xs) |> Map.ofList
+    let rec go (frontier: Set<float * string>) (best: Map<string, float>) =
+        if frontier.IsEmpty then best
+        else
+            let (d, t) as top = frontier.MinimumElement
+            let frontier = frontier.Remove top
+            if d > best[t] then go frontier best
+            else
+                let frontier, best =
+                    Map.tryFind t edges |> Option.defaultValue []
+                    |> List.fold (fun (f: Set<float * string>, b: Map<string, float>) (nb, dt) ->
+                        let nd = d + dt
+                        match Map.tryFind nb b with
+                        | Some od when od <= nd -> f, b
+                        | _ -> f.Add(nd, nb), b.Add(nb, nd)) (frontier, best)
+                go frontier best
+    go (Set.singleton (0.0, origin)) (Map.ofList [ origin, 0.0 ])
+
+/// 軍の入札（今、結べる物）
+type Letting =
+    { Id: string
+      Post: ArmyPost
+      Good: string
+      Qty: float
+      Price: float
+      Bond: float
+      /// 入札の出た日・結べる最後の日・納める期限（ターンの番号）
+      LetDay: int
+      OpenUntil: int
+      DueDay: int }
+
+/// その日に結べる軍の入札。値段は入札の日の、駐屯地の町の値段（市場が無ければ本部の町の値段＋本部からの陸路の運び賃）× 倍率。
+let armyLettings (w: World) (s: State) : Letting list =
+    let a = w.Investments.Army
+    let done' = applied w s.Config |> List.map _.Id |> Set.ofList
+    let miles = trailMilesFrom w a.HqTown
+    [ for i, post in List.indexed a.Posts do
+          if s.Result.State.Towns.Contains post.Town && post.Requires |> List.forall done'.Contains && not post.Goods.IsEmpty then
+              let offset = int (unitHash s.Seed 201 i 0 * float a.LetEveryDays)
+              let k = (s.Day - offset) / a.LetEveryDays
+              let letDay = k * a.LetEveryDays + offset
+              let lag = s.Day - letDay
+              if s.Day >= offset && lag < a.OpenDays then
+                  let h j = unitHash s.Seed (300 + i) k j
+                  let ag = post.Goods[min (post.Goods.Length - 1) (int (h 0 * float post.Goods.Length))]
+                  let good = goodOf w ag.Good
+                  // 入札の日のその町の値段（過去の在庫から）
+                  let pastPrice town =
+                      match cellOf s ag.Good town, List.tryItem lag s.History with
+                      | Some(c, _), Some past -> Map.tryFind ag.Good past |> Option.bind (Map.tryFind town) |> Option.map (Market.priceAt c)
+                      | _ -> None
+                  // 駐屯地の町に市場があればその値段、無ければ本部の値段＋本部からの陸路の運び賃
+                  let reference =
+                      match pastPrice post.Town with
+                      | Some v -> Some v
+                      | None ->
+                          pastPrice a.HqTown
+                          |> Option.map (fun hq -> hq + float good.WeightLb / 100.0 * (Map.tryFind post.Town miles |> Option.defaultValue 0.0) / 100.0 * a.HaulPer100LbPer100Mi)
+                  match reference with
+                  | Some ref ->
+                          let factor = a.PriceFactor.Min + (a.PriceFactor.Max - a.PriceFactor.Min) * h 1
+                          let price = ref * factor
+                          let qty = Math.Round(ag.Qty.Min + (ag.Qty.Max - ag.Qty.Min) * h 2)
+                          let due = letDay + int (a.DeadlineDays.Min + (a.DeadlineDays.Max - a.DeadlineDays.Min) * h 3)
+                          yield
+                              { Id = $"{post.Town}-{k}"; Post = post; Good = ag.Good; Qty = qty; Price = price
+                                Bond = qty * price * a.BondShare; LetDay = letDay; OpenUntil = letDay + a.OpenDays - 1; DueDay = due }
+                  | None -> () ]
+
+/// 期限を過ぎた軍の契約：保証金を没収する（納めた分の代金はもう受け取っている）
+let expireArmy (w: World) (day: int) (p: Player) : Player * string list =
+    let late, rest = p.Army |> List.partition (fun c -> day > c.DueDay)
+    if late.IsEmpty then p, []
+    else
+        { p with Army = rest },
+        [ for c in late -> $"軍の契約の期限が過ぎた：{townName w c.Town}への{(goodOf w c.Good).Name}（{fmt c.Delivered}/{fmt c.Qty} 納めた）・保証金 {money c.Bond} は没収" ]
+
+/// 資産：所持金＋積荷を今の町で売った額（市場が無ければ基準価格）＋編成を預け先か今の町で売った額
+/// ＋町の土地を売った手取り＋軍の契約の保証金（納め終えれば返る）。
 let netWorth (w: World) (s: State) (p: Player) =
     let sellAt town g q =
         match cellOf s g town with
@@ -529,7 +719,9 @@ let netWorth (w: World) (s: State) (p: Player) =
     let cargo = p.Cargo |> Map.toList |> List.sumBy (fun (g, c) -> sellAt p.Town g c.Qty)
     let rigTown = match p.Stored with Some st -> st.Town | None -> p.Town
     let rig = p.Outfit.Parts |> Map.toList |> List.sumBy (fun (g, n) -> sellAt rigTown g (float n))
-    p.Money + cargo + rig
+    let lots = p.Lots |> Map.toList |> List.sumBy (fun (t, h) -> float h.Count * (lotSalePrice w s t |> Option.defaultValue 0.0))
+    let bonds = p.Army |> List.sumBy _.Bond
+    p.Money + cargo + rig + lots + bonds
 
 /// 資産で決まる引退の結末。
 let endingOf (w: World) (worth: float) =
@@ -1145,6 +1337,8 @@ let stepWith (actor: Actor) (w: World) (cache: Collections.Generic.Dictionary<Co
     // 期限を過ぎた運送の荷は、着くのを待たずにその日のうちに片づける
     let p, expired = if p.Retired.IsSome then p, [] else expireConsign w s.Day p
     actions.AddRange expired
+    let p, forfeited = if p.Retired.IsSome then p, [] else expireArmy w s.Day p
+    actions.AddRange forfeited
     s <- { s with Player = p; Stocks = stocks }
     // 3. 町の在庫を1日進める（流れの記録は進める前の在庫で取る）
     let flows = flowsToday w s
@@ -1186,6 +1380,8 @@ let stepWith (actor: Actor) (w: World) (cache: Collections.Generic.Dictionary<Co
                     let satText = sat.ToString("0.00", Globalization.CultureInfo.InvariantCulture)
                     railLog.Add($"{ch.Name}「{ev.Name}」{fmt built}/{fmt (float ev.TrackMiles)} マイル（{fmt v}/日・野営地 {camp} 充足 {satText}）")
         | _ -> ()
+    // 町の土地の値段
+    s <- { s with LotValue = stepLots w s }
     // 5. バッファロー
     let buffalo =
         w.Buffalo |> List.map (fun b -> b.Id, Buffalo.step w s.Result.State b s.Buffalo[b.Id]) |> Map.ofList
@@ -1223,7 +1419,7 @@ let step w cache s = stepWith act w cache s
 /// seed：出来事の乱数の種（同じ種なら同じゲーム）
 let run (w: World) (knowledge: Knowledge) (features: Features) (seed: int) (date: DateOnly) (town: string) (moneyAtStart: float) (days: int) : Row list =
     let cache = Collections.Generic.Dictionary<Config, Analysis.ConfigResult>(HashIdentity.Structural)
-    let s0 = { start w cache date town moneyAtStart with Knowledge = knowledge; Features = features; Shocks = drawShocks w seed }
+    let s0 = withSeed w seed { start w cache date town moneyAtStart with Knowledge = knowledge; Features = features }
     (s0, [ 1..days ])
     ||> List.mapFold (fun s _ -> let s', row = step w cache s in row, s')
     |> fst

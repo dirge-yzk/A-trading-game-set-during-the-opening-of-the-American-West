@@ -1,0 +1,60 @@
+// お金の使い道：町の土地（区画）と、軍の納入契約。どちらも行商人だけの仕組みで、町の市場の在庫には触れない（静的な検査の外）。
+// 値段の多くは資料が薄い。根拠と確かさは各項目の note と docs/design.md「お金の使い道」に書く。
+{
+ "lots": {
+  // 1つの町で持てる区画。鉄道の町の区画は鉄道会社（UP）や町の会社が売った。
+  "maxPerTown": 10,
+  // 売るときは周旋屋の手数料と、急いで売る分の値引き（仮）。
+  "sellDiscount": 0.15,
+  // 値段は、町の段階の値段へ1か月ほどで寄っていく（仮）。終点が移ると、数週間で人が去った（Julesburg は半年で廃れた）。
+  "adjustDays": 30,
+  // 終点（工事の野営地）の景気の強さは、ゲームごとに 0.6〜1.4 倍（仮）。
+  "boomRange": { "min": 0.6, "max": 1.4 },
+  // 線路が近づいている町は、終点の景気を当て込んで、今の値段から終点の値段（1 倍で見た物）へ先回りする（仮）。
+  // 次の終点になる町（今の区間の先）は 6 割、その次の町は 3 割、さらに次は 1.5 割。当て込みで買うと、景気が弱いゲームでは売りの値引きを入れて損になる。
+  "anticipation": [ 0.6, 0.3, 0.15 ],
+  "towns": [
+   { "town": "omaha", "phases": [ { "after": "", "value": 300 }, { "after": "up_kearny", "value": 400 }, { "after": "cnw_council", "value": 550 }, { "after": "up_promontory", "value": 700 } ],
+     "note": "UP の起点。シカゴとつながり（1867）、大陸横断鉄道の東の端（1869）として育った。値段は仮" },
+   { "town": "north_platte", "phases": [ { "after": "", "value": 250 }, { "after": "up_julesburg", "value": 120 }, { "after": "up_promontory", "value": 160 } ], "camp": 700,
+     "note": "1866–67 年の冬の終点。2,000 人に膨らみ、線路が西へ去ると 300 人に減った。保線区の町として残った。値段は仮" },
+   { "town": "julesburg", "phases": [ { "after": "", "value": 40 }, { "after": "up_cheyenne", "value": 20 } ], "camp": 1000,
+     "note": "1867 年夏の終点。区画は1つ $1,000 で売れたという（新聞の OCR・低）。半年で廃れた" },
+   { "town": "cheyenne", "phases": [ { "after": "", "value": 1000 }, { "after": "up_laramie", "value": 450 }, { "after": "dp_denver", "value": 800 } ], "camp": 1600,
+     "note": "1867 年7月に区画を $150 で売り出し、1か月で $1,000（wyohistory・中）。冬の終点で上がり、終点が去ると下がり、デンバー線の分かれ目（1870）で戻った。値段は仮" },
+   { "town": "laramie", "phases": [ { "after": "", "value": 250 }, { "after": "up_greenriver", "value": 200 } ], "camp": 500,
+     "note": "1868 年4月20日に区画を売り出し、1週間で 400 区画以上売れた（wyohistory）。値段は資料が無く仮" },
+   { "town": "green_river", "phases": [ { "after": "", "value": 300 }, { "after": "up_ogden", "value": 25 } ], "camp": 400,
+     "note": "1868 年の秋に終点を当て込んで町ができたが、UP は先の Bryan を終点にし、町は寂れた。値段は仮" },
+   { "town": "ogden", "phases": [ { "after": "", "value": 150 }, { "after": "up_promontory", "value": 500 } ], "camp": 400,
+     "note": "1869 年に UP と CP の乗り換えの町（junction city）になった。値段は仮" },
+   { "town": "denver", "phases": [ { "after": "", "value": 300 }, { "after": "up_cheyenne", "value": 220 }, { "after": "dp_denver", "value": 600 }, { "after": "kp_denver", "value": 800 } ],
+     "note": "UP が北を通って寂れかけ（1867–69）、デンバー・パシフィック（1870年6月）とカンザス・パシフィック（1870年8月）で持ち直した。値段は仮" }
+  ]
+ },
+ "army": {
+  // プラット管区（Department of the Platte）の本部はオマハ（1866–）。補給は入札で請け負わせた。
+  "hqTown": "omaha",
+  // 入札は駐屯地ごとに 90 日おき（日はずらす）。出てから 30 日の間に結ぶ（仮）。
+  "letEveryDays": 90,
+  "openDays": 30,
+  // 入札の日から納める期限まで 75〜150 日（仮）。
+  "deadlineDays": { "min": 75, "max": 150 },
+  // 1単位の値段 = 入札の日の駐屯地の町の値段 × 0.95〜1.3（仮）。町にその財の市場が無ければ、本部の町の値段 ＋ 本部からの陸路の運び賃。
+  // 運び賃は 100 ポンドを 100 マイル運んで $2（1867–70 年の軍の運送の入札が $1–4・Kansas Historical Quarterly 1938・中）。
+  // 鉄道が延びると、鉄道で運べば運び賃より安く済む（請負人の儲けになる）。
+  "priceFactor": { "min": 0.95, "max": 1.3 },
+  // 保証金：契約の額の 25%（1859 年の例：トウモロコシ 16,000 ブッシェル・1 ブッシェル $1.70 の契約に保証金 $10,000＝約 37%・低）。
+  "bondShare": 0.25,
+  "posts": [
+   { "town": "fort_kearny", "name": "カーニー砦", "goods": [ { "good": "grain", "qty": { "min": 200, "max": 600 } }, { "good": "flour", "qty": { "min": 100, "max": 300 } } ], "requires": [] },
+   { "town": "north_platte", "name": "マクファーソン砦（ノースプラットの近く）", "goods": [ { "good": "grain", "qty": { "min": 200, "max": 600 } }, { "good": "bacon", "qty": { "min": 40, "max": 120 } } ], "requires": [ "up_northplatte" ] },
+   { "town": "julesburg", "name": "セジウィック砦（ジュールスバーグの近く）", "goods": [ { "good": "grain", "qty": { "min": 200, "max": 600 } }, { "good": "flour", "qty": { "min": 100, "max": 300 } } ], "requires": [] },
+   { "town": "fort_laramie", "name": "ララミー砦", "goods": [ { "good": "grain", "qty": { "min": 300, "max": 900 } }, { "good": "flour", "qty": { "min": 150, "max": 400 } }, { "good": "bacon", "qty": { "min": 50, "max": 150 } } ], "requires": [] },
+   { "town": "cheyenne", "name": "D. A. ラッセル砦（シャイアンの近く）", "goods": [ { "good": "grain", "qty": { "min": 300, "max": 900 } }, { "good": "flour", "qty": { "min": 150, "max": 400 } } ], "requires": [ "up_cheyenne" ] },
+   { "town": "laramie", "name": "サンダース砦（ララミーの近く）", "goods": [ { "good": "grain", "qty": { "min": 200, "max": 600 } }, { "good": "bacon", "qty": { "min": 40, "max": 120 } } ], "requires": [ "up_laramie" ] },
+   { "town": "fort_bridger", "name": "ブリッジャー砦", "goods": [ { "good": "grain", "qty": { "min": 200, "max": 600 } }, { "good": "flour", "qty": { "min": 100, "max": 300 } } ], "requires": [] }
+  ],
+  "haulPer100LbPer100Mi": 2.0
+ }
+}

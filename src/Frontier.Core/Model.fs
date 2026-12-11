@@ -354,6 +354,60 @@ type Shock =
 
 type Variation = { Seasons: Seasons; Shocks: Shock list }
 
+/// 町の土地（区画）の値段の段階：出来事 After が済んだら、値段はこの Value へ寄っていく（After が空なら最初から）。
+type LotPhase = { After: string; Value: float }
+
+/// 区画を売り買いできる町。Camp があれば、その町が鉄道の工事の野営地（線路の終点）の間は、値段がそこへ寄る（ゲームごとの倍率を掛ける）。
+type LotTown =
+    { Town: string
+      Phases: LotPhase list
+      Camp: float option
+      Note: string option }
+
+/// 町の土地（data/investments.json の注）
+type LotSpec =
+    { /// 1つの町で持てる区画の数
+      MaxPerTown: int
+      /// 売るときの値引き（周旋屋の手数料と、急いで売る分）
+      SellDiscount: float
+      /// 値段が目標へ寄る速さ（日。差がこの日数で 1/e ほどに縮む）
+      AdjustDays: float
+      /// 終点の景気の強さのゲームごとの倍率
+      BoomRange: Range
+      /// 線路が近づいている町の値段は、今の段階の値段から終点の値段へ先回りする。[次の終点になる町の割合; その次の町の割合; …]
+      Anticipation: float list
+      Towns: LotTown list }
+
+type ArmyGood = { Good: string; Qty: Range }
+
+/// 軍の駐屯地（その町の近くの砦）。品目のどれか1つが、入札の回ごとに出る。
+type ArmyPost =
+    { Town: string
+      Name: string
+      Goods: ArmyGood list
+      /// この出来事が済んでから入札が出る（空なら最初から）
+      Requires: string list
+      Note: string option }
+
+/// 軍の納入契約（data/investments.json の注）
+type ArmySpec =
+    { /// 管区の本部（どの駐屯地の契約もここで結べる）
+      HqTown: string
+      /// 入札の間隔と、結べる日数
+      LetEveryDays: int
+      OpenDays: int
+      /// 入札の日から納める期限までの日数
+      DeadlineDays: Range
+      /// 値段 = 入札の日のその町の市場の値段 × これ
+      PriceFactor: Range
+      /// 保証金 = 契約の額 × これ（全て納めたら返る。期限に遅れたら没収）
+      BondShare: float
+      Posts: ArmyPost list
+      /// 本部から駐屯地まで陸路で運ぶ賃（100 ポンドを 100 マイル）
+      HaulPer100LbPer100Mi: float }
+
+type Investments = { Lots: LotSpec; Army: ArmySpec }
+
 type World =
     { Goods: Good list
       Towns: Town list
@@ -364,5 +418,6 @@ type World =
       Buffalo: BuffaloRegion list
       Player: Player
       Contracts: Contract list
+      Investments: Investments
       Services: Services
       Variation: Variation }
